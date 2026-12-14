@@ -23,7 +23,7 @@ Setup notes:
 - The Homebrew llama.cpp has `llama-quantize` but not `convert_hf_to_gguf.py`. The converter comes from the source repo.
 - A venv made by uv has no pip, so `python -m pip show` fails silently. Use `uv pip show --python <venv>/bin/python` instead.
 - uv installed torch 2.15.0 next to coreai-torch at first, and coreai-torch warned it's only validated up to 2.13.0. Pinning `torch==2.13.0` in that venv cleared the warning.
-- The coreai-models venv prints "Skipping import of cpp extensions due to incompatible torch version... found 2.9.0". Exports still worked. Whether those extensions change speed or output isn't known yet.
+- The coreai-models venv prints "Skipping import of cpp extensions due to incompatible torch version... found 2.9.0". The warning comes from torchao, not from coreai-models. The quantizer in coreai-opt is built on torchao. torchao 0.17.0 loads its compiled extensions only with torch 2.11 or later, and coreai-models pins torch 2.9.0. On a Mac that changes nothing. The macOS torchao wheel is pure Python and has no compiled extensions to load. And nothing in coreai-models, coreai-opt or coreai-torch calls torchao's own operators. You can ignore the warning.
 
 ## Recipe 1: MLX 4-bit
 
@@ -333,7 +333,3 @@ python score_wikisql.py --llama-server http://127.0.0.1:8091 --name gguf16_q4_k_
 - Q4_K_M kept 48 of the adapter's 50. It gained 2 matches and lost 4. That's the best of the 4-bit copies here, but it also has the most bits: 6.44, against 5.00 for group 32 and 4.50 for group 64. So it doesn't show that K-quants beat MLX's groups at the same size.
 
 The first run scored 44 at F16 and 42 at Q4_K_M, and 28 of the F16 answers differed from `fused16`. The weights and the prompt tokens matched. Along the same tokens, the two engines' probabilities agreed to within 0.004 on the prompts checked. The difference was in sampling. The converter copies `generation_config.json` into the GGUF file as `general.sampling.*` settings. For this model they are temperature 0.7, top-p 0.8, top-k 20 and a repetition penalty of 1.1. llama.cpp applies them to any setting a request leaves out. That first request set temperature and top-k, but not the penalty, so every token already in the prompt was marked down. The answers copy column names from the prompt, so `SELECT Pick` became `SELECT MIN Pick` and `Format` became `Formats`. The MLX runs don't apply these settings. The script now sends `repeat_penalty` as 1.0. On the command line, `--repeat-penalty 1.0` does the same.
-
-Still to do:
-
-- What the coreai-models cpp extensions do, and whether the torch 2.9.0 warning matters.
