@@ -324,7 +324,7 @@ What's safe to say now: fusing into a quantized base isn't free. Keep the adapte
 
 ## Recipe 4: fuse into 16-bit, then make an 8-bit copy
 
-`--dequantize` fuses without re-quantizing, so the result is saved in 16-bit (bf16):
+`--dequantize` fuses without re-quantizing, so the result is saved in 16-bit. The header says float16, though `config.json` says bfloat16. [Chapter 05](../05-model-formats/) explains why.
 
 ```
 python -m mlx_lm fuse --model mlx-community/Qwen2.5-0.5B-Instruct-4bit --adapter-path adapters --save-path fused_fp16 --dequantize

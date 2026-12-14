@@ -26,6 +26,8 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 
 **Kernel.** A small program that runs one operation, or several fused operations, on the GPU.
 
+**K-quant.** llama.cpp quantization types such as Q4_K and Q6_K, which work on blocks of 256 values. "Q4_K_M" names a recipe that mixes several types.
+
 **KV cache.** Stored attention keys and values for every token so far. It grows with the context and is read on every new token.
 
 **KV heads.** The number of key and value heads. Often smaller than the number of query heads (grouped-query attention).
@@ -52,6 +54,8 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 
 **Norm.** A normalisation step before attention and before the MLP in each layer.
 
+**Pickle.** Python's object format, used by older PyTorch `.bin` and `.pt` files. Loading one can run code.
+
 **Prefill.** The phase that reads the prompt. All prompt tokens share one pass over the weights, so it's limited by compute.
 
 **QLoRA.** LoRA on a base model stored in 4-bit. In MLX, running `mlx_lm lora` on a quantized model is QLoRA.
@@ -59,6 +63,10 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 **Quantization.** Storing weights in fewer bits, with scales to map the small codes back to real values.
 
 **Rank.** In LoRA, the inner size r of the update B × A. Usually 8 to 64, much smaller than the layer width.
+
+**Safetensors.** A file of named tensors: an 8-byte length, a JSON header, then raw bytes. No code runs on load.
+
+**Shard.** One file of a model split across several. An index file maps each tensor to its shard.
 
 **Tied embeddings.** Reusing the embedding matrix as the output matrix.
 
