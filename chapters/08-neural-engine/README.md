@@ -33,6 +33,7 @@ The scripts in this folder:
 | `plan_control.py` | Plans two tiny models under each preference, as a control |
 | `coreml_embedder.py` | Converts the same model to Core ML, prints Core ML's placement plan, and times it |
 | `power_windows.py` | Averages a powermetrics log over the timed windows |
+| `ne_probe.py` | Times three probes built from the model's own layers (the full layer, its linear layers only, its attention core only) at many shapes |
 | `swift-runner/` | A Swift package that times the Core AI model from Swift, like `run_embedder.py` |
 
 ## Recipe 1: export to Core AI
@@ -300,6 +301,54 @@ Session 6 timed the padded folder and the long one at [1, 512], under the same f
 
 Real text didn't change the Neural Engine's time. The GPU paths moved by 2.3% or less, in both directions. Each row was checked against a float32 reference of the same text. Cosine was 0.99999 or better in every run, and 1.00000 in all four real-text runs.
 
+### Where the time goes
+
+Session 7 split the model to find the cause of both changes. [`ne_probe.py`](ne_probe.py) builds three probes from bge-base's own 12 layers:
+
+- `full`: the complete encoder layer, as in the model.
+- `tokenwise`: the same linear layers, GELU and LayerNorms, with no attention core. The output projection takes the sum of the Q, K and V projections instead. Its cost depends only on how many tokens a call holds.
+- `attn`: the attention core alone. That's the scores, the softmax and the weighted sum, with the input split into 12 heads, then a LayerNorm.
+
+It converts each probe at 15 shapes, with the same Core ML settings as Recipe 3. Then it times each one for 3 seconds under `CPU_AND_NE` and `CPU_AND_GPU`:
+
+```
+source ~/.venvs/coreml/bin/activate
+python ne_probe.py --dir ~/ne_probe
+```
+
+Every probe was planned entirely on the Neural Engine under `CPU_AND_NE`, and entirely on the GPU under `CPU_AND_GPU`, at every shape. The `full` probe leaves out the embedding step and the pooling. Even so, it came within 5% of the whole model under `CPU_AND_NE`: 3.935 ms against 4.133 at [1, 224], 5.397 against 5.446 at [1, 256], and 4.326 against 4.328 at [2, 128].
+
+On the Neural Engine, the token-wise part's time per token depends on the total tokens in a call. It doesn't matter whether they come from a longer sequence or a bigger batch:
+
+| Tokens per call | Shape | Token-wise, per call | Per token |
+|---:|---|---:|---:|
+| 224 | [1, 224] | 2.985 ms | 13.33 µs |
+| 256 | [1, 256] | 3.244 ms | 12.67 µs |
+| 256 | [2, 128] | 3.269 ms | 12.77 µs |
+| 288 | [1, 288] | 4.435 ms | 15.40 µs |
+| 384 | [1, 384] | 6.111 ms | 15.92 µs |
+| 384 | [3, 128] | 6.284 ms | 16.37 µs |
+| 512 | [1, 512] | 8.204 ms | 16.02 µs |
+| 512 | [4, 128] | 8.189 ms | 15.99 µs |
+
+- Up to 256 tokens per call, the linear layers ran at about 12.7 µs a token. From 288 on, they took 21% to 29% longer per token.
+- A batch of 2 at 128 tokens is 256 tokens, so it still got the faster rate. A batch of 3 or 4 didn't. That's the drop between a batch of 2 and a batch of 4.
+- The attention core took 5.9 to 6.5 µs a token at 128 tokens, at every batch size. Batching doesn't change its cost per row, so it plays no part in the drop.
+
+The jump in length is in the attention core:
+
+| Part, on the Neural Engine | [1, 224] | [1, 240] | [1, 256] | 224 to 256 |
+|---|---:|---:|---:|---:|
+| Token-wise | 2.985 ms | 3.252 ms | 3.244 ms | +8.7% |
+| Attention core | 1.506 ms | 1.777 ms | 2.264 ms | +50.3% |
+| Full layer | 3.935 ms | 4.556 ms | 5.397 ms | +37.2% |
+
+- The attention core's work grows with the square of the length, so it does 31% more from 224 to 256 tokens. Its time grew 50%.
+- From 128 to 512 tokens, the attention core's time per token on the Neural Engine grew 2.9x, from 5.87 to 16.83 µs. On the GPU it fell, from 6.08 to 2.78 µs. Attention is where the Neural Engine falls behind at long inputs.
+- Up to 224 tokens, the full layer took less time than its two parts timed apart: 3.935 ms against 4.491 at 224. From 256 on, it took close to their sum: 5.397 ms against 5.508. So at short lengths some of the attention cost overlaps with other work, and from 256 on it doesn't.
+
+The probes don't show why 256 tokens is the limit. A fixed amount of on-chip memory in the Neural Engine would explain it. Apple doesn't publish how the Neural Engine is built, though, so that's a guess.
+
 ## What the numbers show
 
 When Core ML used the Neural Engine, the embedding was 1.29x faster than Core AI on the GPU. It drew 6.6 W against 15.1 W, and it used 2.9x less energy per embedding. The answer didn't change: cosine against the float32 reference was 0.99999.
@@ -316,7 +365,7 @@ Core ML and Core AI were given the same model, at the same shape and precision. 
 
 For an embedding model, or other fixed-shape work you want on the Neural Engine, use Core ML. `CPU_AND_NE` and `ALL` gave the same placement and the same speed here.
 
-Pick the unit by what matters more. Up to 224 tokens one at a time, or 128 tokens two at a time, the Neural Engine was both faster and more efficient. For longer inputs or batches of 4 or more, the GPU gave more embeddings per second, and the Neural Engine used less than half the energy for each one. A batch of 2 gave the Neural Engine its best rate.
+Pick the unit by what matters more. Up to 224 tokens one at a time, or 128 tokens two at a time, the Neural Engine was both faster and more efficient. For longer inputs or batches of 4 or more, the GPU gave more embeddings per second, and the Neural Engine used less than half the energy for each one. A batch of 2 gave the Neural Engine its best rate. [Where the time goes](#where-the-time-goes) explains why: keep each call at 256 tokens or fewer in total, counting every row of the batch.
 
 If you use Core AI, don't assume a preference was honoured. Read `ComputePlan` for each preference you care about. Then confirm with powermetrics: ANE power above zero during the run is the only direct evidence. Check again after each macOS or coreai-core update.
 
@@ -329,7 +378,6 @@ A few things to keep in mind when you read these numbers:
 
 ## Still to do
 
-- Why the Neural Engine's rate drops between a batch of 2 and a batch of 4, and its time per call jumps between 224 and 256 tokens.
 - Run the same recipes on the M1 Pro.
 
 ## Sources
