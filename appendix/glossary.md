@@ -10,15 +10,21 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 
 **Decode.** The phase that generates the answer one token at a time. Limited by memory bandwidth.
 
+**Eager execution.** Running each operation as soon as the code reaches it, one at a time. PyTorch works this way by default.
+
 **Embedding.** The matrix that turns each token ID into a vector.
 
 **Fuse.** Merging a LoRA adapter into the base weights, so the model runs without the extra matrix multiplies. Fusing into a quantized base can lose the fine-tune.
 
 **GGUF.** The single-file model format used by llama.cpp.
 
+**Greedy decoding.** Always picking the most likely next token. Deterministic, but tiny numeric differences can change the pick when two tokens are nearly tied.
+
 **Group size.** How many weights share one scale and bias in group-wise quantization. MLX's default is 64.
 
 **Hidden size.** The length of the vector that represents each token inside the model.
+
+**Kernel.** A small program that runs one operation, or several fused operations, on the GPU.
 
 **KV cache.** Stored attention keys and values for every token so far. It grows with the context and is read on every new token.
 
@@ -27,6 +33,8 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 **Layer.** One block of attention plus MLP. Models stack dozens of identical layers.
 
 **Lazy evaluation.** MLX records operations in a graph and computes them only when a result is needed, such as at `mx.eval`.
+
+**Logits.** The raw scores a model gives every token in its vocabulary before picking the next one.
 
 **LoRA.** Low-rank adaptation. The base weights stay frozen and a small update B × A of rank r is trained for chosen layers.
 
