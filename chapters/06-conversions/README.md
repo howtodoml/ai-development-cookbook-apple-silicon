@@ -118,9 +118,9 @@ A few things to keep in mind when you read these numbers:
 
 ## Answers on a free-text question
 
-All five got the same 46-token prompt, written out in Qwen's chat format with each tool's own chat template switched off. The question asked why generation speed on a laptop depends on memory bandwidth. Decoding was greedy.
+All five got the same 46-token prompt, written out in Qwen's chat format with each tool's own chat template switched off. The question asked why generation speed on a laptop depends on memory bandwidth. Decoding was greedy, up to 64 tokens. llama.cpp's repetition penalty was set to 1.0, because a GGUF file brings its own (see [As GGUF](#as-gguf)).
 
-All five answers differed, including the two 16-bit ones. None gave the real reason, which is that every token has to read all the weights. They talked about RAM size instead. The full-precision original was as wrong as the 4-bit copies.
+The two 16-bit answers were identical, word for word: MLX on the original model and llama.cpp on the F16 file. The three 4-bit answers all differed, from the 16-bit one and from each other. None of the five gave the real reason, which is that every token has to read all the weights. Most put it down to how much memory there is. The 16-bit original was as wrong as the 4-bit copies.
 
 So this question was beyond a 0.5B model, and it says nothing about what quantization cost. To judge a conversion, use a task you can score.
 
