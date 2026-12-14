@@ -1,0 +1,38 @@
+# Model weights and converted models
+*.safetensors
+*.gguf
+*.aimodel
+*.mlpackage/
+*.mlmodel
+*.mlmodelc/
+*.npz
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.onnx
+models/
+adapters/
+fused_model/
+mlx_model/
+checkpoints/
+
+# Run outputs
+*.log
+logs/
+runs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Swift and Xcode
+.build/
+DerivedData/
+*.xcuserstate
+
+# macOS
+.DS_Store
