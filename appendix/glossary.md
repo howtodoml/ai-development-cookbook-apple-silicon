@@ -54,6 +54,8 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 
 **Metal.** Apple's GPU programming interface. MLX, llama.cpp and PyTorch MPS all run on it.
 
+**Mixture of experts (MoE).** A model whose layers hold many small MLPs, called experts, and a router that picks a few of them for each token. Decode reads only the chosen experts, but all of them have to be in memory. See [Chapter 02](../chapters/02-memory-bandwidth-and-speed/#recipe-4-a-mixture-of-experts-model).
+
 **MLP.** The feed-forward part of each layer, with gate, up and down projections.
 
 **mlx-lm.** The package on top of MLX for language models: generate, chat, convert, lora, fuse and server.

@@ -1,6 +1,6 @@
 # 02 Memory bandwidth and speed
 
-[Chapter 01](../01-concepts/) said decode speed is capped by memory bandwidth divided by the bytes of weights. This chapter checks that on a real machine. It runs Qwen3-8B at 4-bit on a base M5, measures prefill and decode, and compares the result with the ceiling.
+[Chapter 01](../01-concepts/) said decode speed is capped by memory bandwidth divided by the bytes of weights. This chapter checks that on a real machine. It runs Qwen3-8B at 4-bit on a base M5, measures prefill and decode, and compares the result with the ceiling. Then it does the same for a mixture-of-experts model, which reads only part of its weights per token.
 
 ## What you need
 
@@ -99,6 +99,48 @@ Ignore the short run's prompt speed. At 16.1 tok/s on 19 tokens, it's mostly fix
 
 Apple's own tests with MLX show the same split. On a 4,096-token prompt, Apple reports the M5's time to first token for Qwen3-8B at 4-bit as 3.97x faster than the M4's, while generation was only 1.24x faster. The M5 has 28% more bandwidth than the M4 (153 against 120 GB/s), so generation can only gain about that much. Prefill gains more, from the Neural Accelerators.
 
+## Recipe 4: a mixture-of-experts model
+
+In a mixture-of-experts (MoE) model, each layer has many small MLPs, called experts, and a router that picks a few of them for each token. The rest sit idle for that token. So decode reads only part of the weights, even though all of them have to be in memory.
+
+Qwen3-30B-A3B is the example. It has 48 layers, each with 128 experts, and it uses 8 of them per token. Qwen gives 30.5B parameters in total and 3.3B active per token. Counting from the config gives the same: 30.53B in total, and 3.35B active, including both embedding matrices.
+
+The sums at MLX 4-bit, 4.5 bits per weight:
+
+```
+Memory:          30.53 × 10⁹ × 4.5 ÷ 8 ≈ 17.2 GB, all of it
+Read per token:  3.04 × 10⁹ × 4.5 ÷ 8 ≈ 1.71 GB
+Ceiling:         153 GB/s ÷ 1.71 GB ≈ 89 tokens per second
+```
+
+The 3.04B read per token leaves out the input embedding. Each token looks up only one row of it.
+
+Run it next to the dense 8B model, with the same prompt, in the same session:
+
+```
+python -m mlx_lm generate --model mlx-community/Qwen3-30B-A3B-4bit --prompt "Explain unified memory in one paragraph." --max-tokens 250
+python -m mlx_lm generate --model mlx-community/Qwen3-8B-4bit --prompt "Explain unified memory in one paragraph." --max-tokens 250
+```
+
+The first download is about 17 GB.
+
+| Model | Parameters, total and active | Peak memory | Generation tok/s | Ceiling | Share of ceiling |
+|---|---|---:|---:|---:|---:|
+| Qwen3-30B-A3B, 4-bit | 30.5B, 3.3B | 17.24 GB | 61.3 | about 89 | 69% |
+| Qwen3-8B, 4-bit | 8.2B, 8.2B | 4.72 GB | 25.2 | about 33 | 76% |
+
+What the run shows:
+
+- The MoE model has about 3.7 times the parameters and decodes 2.4 times faster. Speed follows the bytes read per token, not the size of the model.
+- Memory follows the size of the model. The 17.24 GB peak is the 17.2 GB of weights plus a little. Every expert has to be in memory, because you don't know which ones the next token will pick.
+- The MoE model gets less of its ceiling: about 105 GB/s of effective bandwidth, against about 116 GB/s for the dense model. It reads many small expert matrices in scattered places, and routing adds work of its own.
+- The dense model ran at 25.2 tok/s here, against 27.5 in Recipe 3. That's run-to-run variation, about 8%, and it came straight after the MoE run. Compare models in the same session.
+- Ignore the prompt speeds of a 16-token prompt. As in Recipe 3, they're mostly start-up cost.
+
+Two cautions. Speed says nothing about quality, so compare the two on your own task. And this was one user. When many requests are batched, different tokens pick different experts, so each step reads more of the weights. Expect the advantage to shrink under load. That hasn't been measured here.
+
+The trade suits a Mac. A MoE model needs a lot of memory but little bandwidth per token, and unified memory is the part a Mac has plenty of.
+
 ## What fits
 
 These tables apply the sizing rule from Chapter 01. They show weights only, so leave room for the KV cache and the rest of the system.
@@ -132,3 +174,4 @@ The 16 GB GPU budget hasn't been measured yet. These tables assume about 10.5 GB
 ## Sources
 
 - Apple Machine Learning Research, [Exploring LLMs with MLX and the Neural Accelerators in the M5 GPU](https://machinelearning.apple.com/research/exploring-llms-mlx-m5).
+- Hugging Face Transformers, [Qwen3MoE model documentation](https://huggingface.co/docs/transformers/en/model_doc/qwen3_moe).
