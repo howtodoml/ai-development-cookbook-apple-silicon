@@ -33,6 +33,7 @@ The scripts in this folder:
 | `plan_control.py` | Plans two tiny models under each preference, as a control |
 | `coreml_embedder.py` | Converts the same model to Core ML, prints Core ML's placement plan, and times it |
 | `power_windows.py` | Averages a powermetrics log over the timed windows |
+| `swift-runner/` | A Swift package that times the Core AI model from Swift, like `run_embedder.py` |
 
 ## Recipe 1: export to Core AI
 
@@ -145,6 +146,34 @@ Energy per embedding is CPU, GPU and ANE power added together, divided by the ra
 
 Session 1 ran Core AI alone, under all four preferences. It agreed with session 2: about 3.7 ms on the GPU for default, gpu and neural_engine; 8.3 ms on the CPU for cpu; and 0 mW of ANE power in all 446 samples of that log.
 
+## Recipe 5: the same preference from Swift
+
+The Python runtime might have been the problem, so `swift-runner/` asks for the Neural Engine through the Swift API that an app would use:
+
+```swift
+let options = SpecializationOptions(preferredComputeUnitKind: .neuralEngine)
+let model = try await AIModel(contentsOf: assetURL, options: options)
+let main = try model.loadFunction(named: "main")
+```
+
+It reads the same `.aimodel` and the same saved inputs, and prints its timed window in the same format. Build it once, then run it:
+
+```
+cd swift-runner
+swift build -c release
+.build/release/RunEmbedder ~/ne neural_engine 30
+```
+
+Session 3 ran it under the GPU and Neural Engine preferences, with Core ML `CPU_AND_NE` as a control, in one powermetrics log:
+
+| Framework and setting | Median latency | Embeddings/s | CPU mW | GPU mW | ANE mW | GPU active | Energy per embedding |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Core AI from Swift, prefer gpu | 3.686 ms | 270.1 | 2,999 | 11,423 | 0 | 99.2% | 53.4 mJ |
+| Core AI from Swift, prefer neural_engine | 3.631 ms | 274.0 | 2,680 | 12,437 | 0 | 100% | 55.2 mJ |
+| Core ML `CPU_AND_NE` | 2.892 ms | 344.8 | 397 | 48 | 6,284 | 6.5% | 19.5 mJ |
+
+From Swift, the result is the same as from Python. The Neural Engine preference ran on the GPU, with 0 mW of ANE power. Core ML put the same model on the Neural Engine again, at the same 2.892 ms as in session 2. Cosine against the float32 reference was 1.00000 in both Swift runs.
+
 ## What the numbers show
 
 When Core ML used the Neural Engine, the embedding was 1.29x faster than Core AI on the GPU. It drew 6.6 W against 15.1 W, and it used 2.9x less energy per embedding. The answer didn't change: cosine against the float32 reference was 0.99999.
@@ -153,7 +182,7 @@ The Neural Engine is not a slow, low-power option here. For this model at this s
 
 Core AI's Neural Engine preference wasn't honoured. With coreai-core 1.0.0 on macOS 27.2.1, the plan put nothing on the Neural Engine, and powermetrics read 0 mW of ANE power in every Core AI window. The model ran on the GPU exactly as it did with the GPU preferred. The CPU preference was honoured. Its profiler events name BNNS kernels, one of them `arithmetic_vadd_fp16_sme2_1`, which points to the M5's SME2 matrix unit.
 
-Core ML and Core AI were given the same model, at the same shape and precision. So the difference is in Core AI's handling of the preference, not in the model or the machine. This was measured on one model and one control, through Core AI's Python runtime.
+Core ML and Core AI were given the same model, at the same shape and precision. So the difference is in Core AI's handling of the preference, not in the model or the machine. It held from both Python and Swift. This was measured on one model and one control.
 
 ## Which one to use today
 
@@ -170,7 +199,6 @@ A few things to keep in mind when you read these numbers:
 
 ## Still to do
 
-- Run the Core AI preference from Swift with `AIModel.load` and `preferredComputeUnitKind`. Only the Python runtime was tested here.
 - Measure batch sizes above 1 and longer sequences.
 - Run the same recipes on the M1 Pro.
 
