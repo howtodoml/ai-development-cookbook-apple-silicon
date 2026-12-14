@@ -1,6 +1,6 @@
 # 02 Memory bandwidth and speed
 
-[Chapter 01](../01-concepts/) said decode speed is capped by memory bandwidth divided by the bytes of weights. This chapter checks that on a real machine. It runs Qwen3-8B at 4-bit on a base M5, measures prefill and decode, and compares the result with the ceiling. Then it does the same for a mixture-of-experts model, which reads only part of its weights per token.
+[Chapter 01](../01-concepts/) said decode speed is capped by memory bandwidth divided by the bytes of weights. This chapter checks that on a real machine. It runs Qwen3-8B at 4-bit on a base M5, measures prefill and decode, and compares the result with the ceiling. Then it does the same for a mixture-of-experts model, which reads only part of its weights per token. Last, it tries three ways to make decode faster.
 
 ## What you need
 
@@ -141,6 +141,115 @@ Two cautions. Speed says nothing about quality, so compare the two on your own t
 
 The trade suits a Mac. A MoE model needs a lot of memory but little bandwidth per token, and unified memory is the part a Mac has plenty of.
 
+## Recipe 5: make decode faster
+
+Decode reads every weight once per token, and the KV cache too. So there are three ways to speed it up. Read fewer bytes per token. Check several tokens in one read. Or make the KV cache smaller. This recipe tries all three on Qwen3-8B at 4-bit and measures each one against the plain model, on the M5, in one session.
+
+[`decode_speed.py`](decode_speed.py) runs one setting at a time. It decodes greedily, so two runs can be compared token for token. It prints decode speed, how many tokens came from a draft model, and peak memory, split into prefill and decode. `--save` keeps the tokens of a run, and `--reference` compares a later run with it. Run it from this folder:
+
+```
+python decode_speed.py --model mlx-community/Qwen3-8B-4bit --prompt code --save base_code.json
+```
+
+The script has three built-in prompts. `code` asks for a short Python function. `prose` asks for a short story. `long` is an inventory table of about 8,400 tokens, or about 16,700 with `--rows 640`, followed by three lookup questions. The table comes from a fixed seed, so the script knows the true answers and scores each one.
+
+This recipe downloads three more models, about 6.5 GB in all: Qwen3-8B at 3-bit, Qwen3-4B at 4-bit and Qwen3-0.6B at 4-bit.
+
+### Fewer bytes per token
+
+This is the ceiling from Recipe 2 again. Fewer bytes per token means a higher ceiling. There are two ways to get there: fewer bits per weight, or fewer weights.
+
+```
+python decode_speed.py --model mlx-community/Qwen3-8B-3bit --prompt code
+python decode_speed.py --model mlx-community/Qwen3-4B-4bit --prompt code
+```
+
+| Model | Peak memory | Decode tok/s | Speed-up |
+|---|---:|---:|---:|
+| Qwen3-8B, 4-bit | 4.78 GB | 27.6 | 1.00x |
+| Qwen3-8B, 3-bit | 3.78 GB | 35.4 | 1.28x |
+| Qwen3-4B, 4-bit | 2.45 GB | 51.5 | 1.87x |
+
+At 3-bit, MLX stores 3.5 bits per weight against 4.5, so the ceiling rises by 4.5 ÷ 3.5, or about 1.29x. The measured gain was 1.28x. Both runs reached 83% of their ceiling: 27.6 of about 33 tok/s, and 35.4 of about 43. The 4B model has about half the weights and ran 1.87x faster.
+
+This is the most dependable of the three, but it changes the model. Both outputs differed from the 8B 4-bit output from the fourth token on, and neither stopped by itself within 256 tokens. Measure quality on your own task before you switch.
+
+### Speculative decoding
+
+A small draft model guesses the next few tokens. The big model then checks all of them in one pass. That pass costs about the same as one normal decode step, because decode waits on reading the weights, not on arithmetic. The big model keeps the guesses that match what it would have picked, and adds one token of its own. So a run can gain several tokens for the price of one read of the big model.
+
+mlx-lm does this with `--draft-model`, and `--num-draft-tokens` sets how many tokens the draft guesses each time. The default is 3. The draft has to use the same tokenizer as the big model. Qwen3-0.6B shares Qwen3-8B's.
+
+```
+python -m mlx_lm generate --model mlx-community/Qwen3-8B-4bit --draft-model mlx-community/Qwen3-0.6B-4bit --num-draft-tokens 3 --prompt "Write a Python function that sums a CSV column."
+```
+
+`mlx_lm generate` doesn't report how many guesses were kept. `decode_speed.py` counts them:
+
+```
+python decode_speed.py --model mlx-community/Qwen3-8B-4bit --prompt code --draft-model mlx-community/Qwen3-0.6B-4bit --num-draft-tokens 3 --reference base_code.json
+```
+
+Both prompts were run at 2, 3 and 4 draft tokens. The plain model ran at 27.6 tok/s on the code prompt and 27.8 on the story prompt.
+
+| Prompt | Draft tokens | Decode tok/s | Tokens from the draft | Speed-up |
+|---|---:|---:|---:|---:|
+| Code | 2 | 58.9 | 61% | 2.13x |
+| Code | 3 | 61.5 | 68% | 2.23x |
+| Code | 4 | 66.8 | 73% | 2.42x |
+| Story | 2 | 40.4 | 43% | 1.45x |
+| Story | 3 | 37.4 | 46% | 1.35x |
+| Story | 4 | 35.5 | 48% | 1.28x |
+
+What the runs show:
+
+- The gain depends on the text. Code is predictable, so the draft guessed most tokens and the speed more than doubled. A story is less predictable, and the gain was much smaller.
+- More draft tokens helped code and hurt the story. Each extra guess costs a step of the draft model. When most guesses are thrown away, that cost isn't paid back.
+- The draft cost about 0.37 GB of extra memory: 5.14 GB peak against 4.78 GB.
+- The story came out identical to the plain run, all 256 tokens. The code didn't. With 2 draft tokens it changed at token 17, `(filename` instead of `(file`. With 3 or 4 it changed at token 54, the indent width. At both points the plain run's top two choices were nearly tied: their log-probabilities were 0.000 and 0.250 apart. Checking several tokens at once uses different matrix shapes, so the rounding differs a little, and a near-tie can go the other way. Each token is still the big model's own pick, but the output isn't guaranteed to match a plain run exactly.
+
+Use speculative decoding when the output is predictable: code, structured data, text copied or reshaped from the prompt. Measure how many tokens come from the draft on your own prompts, and tune `--num-draft-tokens` to them.
+
+### A smaller KV cache
+
+Every new token reads the whole KV cache. For Qwen3-8B that's 144 KiB per token at 16 bits (Recipe 3), so about 1.2 GB at 8,400 tokens and 2.5 GB at 16,700. `--kv-bits` stores the cache at 8 or 4 bits. Like the weights, it keeps one scale and bias per group of 64, so 4-bit costs 4.5 bits per value and 8-bit costs 8.5.
+
+`--quantized-kv-start` sets the token at which the cache is converted. Its default is 5,000. A shorter context isn't touched, so a short test with `--kv-bits` alone shows no change.
+
+```
+python decode_speed.py --model mlx-community/Qwen3-8B-4bit --prompt long --save base_long.json --show-text
+python decode_speed.py --model mlx-community/Qwen3-8B-4bit --prompt long --kv-bits 4 --reference base_long.json --show-text
+python decode_speed.py --model mlx-community/Qwen3-8B-4bit --prompt long --kv-bits 4 --quantized-kv-start 0 --reference base_long.json --show-text
+```
+
+| Context | KV cache | Prefill tok/s | Prefill peak | Decode peak | Answers right | Same as 16-bit |
+|---|---|---:|---:|---:|---:|---|
+| 8,394 | 16-bit | 866.1 | 6.35 GB | 5.86 GB | 3 of 3 | |
+| 8,394 | 8-bit | 713.5 | 7.81 GB | 5.29 GB | 3 of 3 | yes |
+| 8,394 | 4-bit | 715.6 | 7.49 GB | 4.97 GB | 3 of 3 | yes |
+| 8,394 | 4-bit from token 0 | 605.1 | 7.49 GB | 4.97 GB | 2 of 3 | no, from token 12 |
+| 16,693 | 16-bit | 714.7 | 7.63 GB | 7.11 GB | 2 of 3 | |
+| 16,693 | 8-bit | 462.8 | 10.58 GB | 5.95 GB | 2 of 3 | yes |
+| 16,693 | 4-bit | 467.9 | 9.96 GB | 5.33 GB | 1 of 3 | no, from token 2 |
+| 16,693 | 4-bit from token 0 | 442.6 | 9.96 GB | 5.33 GB | 1 of 3 | no, from token 2 |
+
+The answers were short, 47 tokens or fewer, so decode speed comes from separate 256-token runs on the same tables, with an earlier set of questions.
+
+What the runs show:
+
+- Decode memory fell exactly as the sums say. At 8,394 tokens, 8-bit should save 0.58 GB and 4-bit 0.90 GB. They saved 0.58 and 0.89. At 16,693 tokens the sums give 1.16 and 1.77 GB, and the runs saved 1.16 and 1.78.
+- Prefill got slower and used more memory, not less. mlx-lm uses MLX's fused attention kernel only when the cache is 16-bit. Once the cache is quantized, attention builds the full table of scores for each 2,048-token chunk of the prompt against the whole cache. At 16,693 tokens the prefill peak rose from 7.63 to about 10 GB, and prefill speed fell by about a third. A smaller `--prefill-step-size` should lower that peak. That wasn't measured here.
+- Decode got only a little faster. At 8,394 tokens, 22.0 tok/s became 21.6 at 8-bit and 23.0 at 4-bit, which is within run-to-run variation. At 16,700 tokens, 4-bit went from 17.9 to 19.9 tok/s, 11% faster. The bytes read per token fell by about a quarter, from about 7.1 GB to 5.3 GB, but quantized attention is slower than the fused kernel, and that eats most of the gain.
+- 8-bit didn't change a single token in either run. 4-bit did. At 16,693 tokens it got two lookups wrong where the 16-bit run got one wrong. At 8,394 tokens the default start kept every answer, but starting at token 0 changed a quantity from 1,343 to 2,543.
+
+So a quantized KV cache saves memory during decode, and on this model it does little for speed. It helps most when the decode-time cache is what doesn't fit, and only if prefill's higher peak still fits. Start with 8-bit and the default start. Try 4-bit only after checking answers on your own long inputs. Qwen3-8B has only 8 KV heads, so its cache is small for its size. A model with more KV bytes per token, such as Qwen3-32B at 256 KiB, has more to gain.
+
+### Which one to try first
+
+1. Fewer bytes, if you can accept a smaller or lower-bit model. It's the most dependable gain, but it's a different model, so check quality first.
+2. Speculative decoding, if the output is predictable. It doesn't change the model, and it can double the speed on code.
+3. A quantized KV cache, if memory at long context is the problem. It's a memory tool more than a speed tool.
+
 ## What fits
 
 These tables apply the sizing rule from Chapter 01. They show weights only, so leave room for the KV cache and the rest of the system.
@@ -170,6 +279,7 @@ The 16 GB GPU budget hasn't been measured yet. These tables assume about 10.5 GB
 
 - Run the same measurements on the M1 Pro. The prediction is that the M1 Pro decodes faster and the M5 prefills faster.
 - Measure the M1 Pro's GPU budget.
+- Try a smaller `--prefill-step-size` with a quantized KV cache, to see how far it lowers the prefill peak.
 
 ## Sources
 

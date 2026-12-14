@@ -117,7 +117,7 @@ It has 32 layers. Twenty-four use linear attention and eight use full attention,
 
 Linear-attention layers keep a small, fixed-size state instead of a KV cache that grows with every token. Only 8 layers keep a normal KV cache, so a long context costs much less memory than in a model where every layer does.
 
-There are extra tensors whose names start with `mtp.`. This is likely a multi-token-prediction head, which can draft tokens ahead the way speculative decoding does.
+There are extra tensors whose names start with `mtp.`. This is likely a multi-token-prediction head, which can draft tokens ahead the way speculative decoding does. [Chapter 02](../02-memory-bandwidth-and-speed/#speculative-decoding) measures speculative decoding with a separate draft model.
 
 The full-attention `q_proj` is [8192, 4096], twice the hidden size. The header alone can't say whether that's more heads or a gate packed into the projection.
 

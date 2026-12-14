@@ -14,6 +14,8 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 
 **Decode.** The phase that generates the answer one token at a time. Limited by memory bandwidth.
 
+**Draft model.** The small model that guesses tokens ahead in speculative decoding. It has to use the same tokenizer as the model it drafts for.
+
 **Eager execution.** Running each operation as soon as the code reaches it, one at a time. PyTorch works this way by default.
 
 **Embedding.** The matrix that turns each token ID into a vector.
@@ -85,6 +87,8 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 **Safetensors.** A file of named tensors: an 8-byte length, a JSON header, then raw bytes. No code runs on load.
 
 **Shard.** One file of a model split across several. An index file maps each tensor to its shard.
+
+**Speculative decoding.** A draft model guesses the next few tokens and the main model checks them all in one pass, keeping the ones it would have picked. Faster on predictable text. See [Chapter 02](../chapters/02-memory-bandwidth-and-speed/#speculative-decoding).
 
 **Tied embeddings.** Reusing the embedding matrix as the output matrix.
 

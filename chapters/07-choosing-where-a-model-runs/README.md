@@ -154,7 +154,7 @@ These are ceilings. Chapter 02 measured 75% to 83% of the ceiling on one stream,
 Two levers if it doesn't fit or isn't fast enough:
 
 - Use 4-bit weights. That's about 18.4 GB instead of 34.8 GB, at some cost in quality you'd need to measure.
-- Quantize the KV cache with `--kv-bits 8`. In mlx-lm 0.32.2 this turns off batching, so requests are served one at a time. It helps long contexts for a single user more than it helps a team.
+- Quantize the KV cache with `--kv-bits 8`. In mlx-lm 0.32.2 this turns off batching, so requests are served one at a time. It helps long contexts for a single user more than it helps a team. It saves memory during decode but barely changes speed, and it raises the memory peak while the prompt is read. [Chapter 02](../02-memory-bandwidth-and-speed/#a-smaller-kv-cache) measures it.
 
 ### Step 6: serve it
 
