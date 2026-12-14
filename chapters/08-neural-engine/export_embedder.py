@@ -1,0 +1,180 @@
+"""Export bge-base-en-v1.5 to a Core AI asset with a fixed input shape.
+
+Also writes, for each compute-unit preference, the placement plan that
+Core AI's specializer reports for every operation, and a reference
+embedding from the original float32 PyTorch model.
+
+Usage:
+    python export_embedder.py --out <folder> [--seq 128]
+"""
+
+import os
+
+# The coreai-core wheel only uses the macOS Core AI framework, which is the
+# one that supports compute-unit preferences, when this is set before import.
+os.environ.setdefault("USE_OS_COREAI", "1")
+
+import argparse
+import asyncio
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from transformers import AutoModel, AutoTokenizer
+
+import coreai_torch
+from coreai.runtime import ComputeUnitKind, SpecializationOptions
+from coreai_torch.debugging.compute_plan import ComputePlan
+
+MODEL_ID = "BAAI/bge-base-en-v1.5"
+SENTENCES = [
+    "Unified memory lets the CPU and GPU read the same buffers.",
+    "Decode speed is limited by how fast the weights can be read.",
+    "A fixed input shape helps the Neural Engine.",
+    "The cat sat on the mat.",
+]
+
+
+class Embedder(torch.nn.Module):
+    """bge pooling: the [CLS] hidden state, L2-normalised.
+
+    Used for the float32 reference. Hugging Face builds a boolean mask
+    inside this path, which the Neural Engine rejects.
+    """
+
+    def __init__(self, bert):
+        super().__init__()
+        self.bert = bert
+
+    def forward(self, input_ids, attention_mask):
+        out = self.bert(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            token_type_ids=torch.zeros_like(input_ids),
+        )
+        cls = out.last_hidden_state[:, 0]
+        return torch.nn.functional.normalize(cls, dim=-1)
+
+
+class FloatMaskEmbedder(torch.nn.Module):
+    """Same model, but the mask comes in as a float additive mask,
+    shape [1, 1, 1, seq]: 0 to keep a token, -10000 to drop it.
+    Calling the embeddings and encoder directly keeps booleans out
+    of the graph.
+    """
+
+    def __init__(self, bert):
+        super().__init__()
+        self.bert = bert
+
+    def forward(self, input_ids, attention_mask):
+        h = self.bert.embeddings(input_ids=input_ids,
+                                 token_type_ids=torch.zeros_like(input_ids))
+        h = self.bert.encoder(h, attention_mask=attention_mask)[0]
+        return torch.nn.functional.normalize(h[:, 0], dim=-1)
+
+
+def additive(mask, dtype):
+    m = torch.from_numpy(mask).to(dtype)[:, None, None, :]
+    return (1.0 - m) * -10000.0
+
+
+def tokenize(tok, seq):
+    enc = tok(SENTENCES, padding="max_length", truncation=True,
+              max_length=seq, return_tensors="np")
+    return (enc["input_ids"].astype(np.int32),
+            enc["attention_mask"].astype(np.int32))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--seq", type=int, default=128)
+    args = ap.parse_args()
+    out = Path(args.out).expanduser()
+    out.mkdir(parents=True, exist_ok=True)
+
+    if not SpecializationOptions.is_supported():
+        raise SystemExit("Compute-unit preferences unavailable: "
+                         "needs macOS 27 and USE_OS_COREAI=1.")
+
+    tok = AutoTokenizer.from_pretrained(MODEL_ID)
+    bert = AutoModel.from_pretrained(MODEL_ID, attn_implementation="eager")
+    bert.eval()
+    ids, mask = tokenize(tok, args.seq)
+
+    # Reference: float32 PyTorch, one sentence at a time (batch 1, like the asset).
+    ref32 = Embedder(bert)
+    with torch.no_grad():
+        ref = np.stack([
+            ref32(torch.from_numpy(ids[i:i + 1]),
+                  torch.from_numpy(mask[i:i + 1]))[0].numpy()
+            for i in range(len(SENTENCES))
+        ])
+    np.save(out / "reference_fp32.npy", ref)
+    np.save(out / "input_ids.npy", ids)
+
+    # Check the float-mask path gives the same embeddings in float32.
+    fm32 = FloatMaskEmbedder(bert)
+    add32 = additive(mask, torch.float32)
+    with torch.no_grad():
+        alt = np.stack([
+            fm32(torch.from_numpy(ids[i:i + 1]), add32[i:i + 1])[0].numpy()
+            for i in range(len(SENTENCES))
+        ])
+    print(f"float-mask path max abs diff vs reference: {np.abs(alt - ref).max():.2e}")
+
+    add16 = additive(mask, torch.float16)
+    np.save(out / "attention_mask.npy", add16.numpy())
+
+    model = FloatMaskEmbedder(bert.to(torch.float16)).eval()
+    sample = (torch.from_numpy(ids[:1]), add16[:1])
+
+    t0 = time.perf_counter()
+    conv = coreai_torch.TorchConverter()
+    conv.add_pytorch_module(
+        model,
+        export_fn=lambda m: torch.export.export(m, args=sample).run_decompositions(
+            coreai_torch.get_decomp_table()),
+        input_names=["input_ids", "attention_mask"],
+        output_names=["embedding"],
+    )
+    program = conv.to_coreai()
+    asset_path = out / f"bge_base_fp16_s{args.seq}.aimodel"
+    program.save_asset(asset_path)
+    print(f"export_s {time.perf_counter() - t0:.1f}")
+    size = sum(f.stat().st_size for f in asset_path.rglob("*") if f.is_file())
+    print(f"asset {asset_path.name} {size:,} bytes")
+
+    prefs = {
+        "default": SpecializationOptions.default(),
+        "cpu": SpecializationOptions.from_preferred_compute_unit_kind(
+            ComputeUnitKind.cpu()),
+        "gpu": SpecializationOptions.from_preferred_compute_unit_kind(
+            ComputeUnitKind.gpu()),
+        "neural_engine": SpecializationOptions.from_preferred_compute_unit_kind(
+            ComputeUnitKind.neural_engine()),
+    }
+    plans = {}
+    for name, opts in prefs.items():
+        print(f"\n== plan: prefer {name}")
+        print("allowed:", [str(k) for k in opts.allowed_compute_unit_kinds])
+        plan = asyncio.run(ComputePlan.from_program(program, opts))
+        plan.write_summary(program)
+        d = plan.to_dict(program)
+        plans[name] = {
+            "allowed": [str(k) for k in opts.allowed_compute_unit_kinds],
+            "device_histogram": d["device_histogram"],
+            "entry_count": d["entry_count"],
+            "operations_without_entry": len(d["operations_without_entry"]),
+            "validation": sorted({m for e in d["entries"] for m in e["validation"]}),
+        }
+        print("histogram:", d["device_histogram"])
+    (out / "plans.json").write_text(json.dumps(plans, indent=2))
+    print(f"\nwrote {out / 'plans.json'}")
+
+
+if __name__ == "__main__":
+    main()

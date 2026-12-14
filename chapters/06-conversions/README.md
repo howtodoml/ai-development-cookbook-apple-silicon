@@ -80,6 +80,8 @@ swift run -c release llm-benchmark --model <out>/qwen05_coreai_q4 -p 512 -g 128 
 
 The first `swift run` builds the package (52 s here). After that, call `.build/release/llm-runner` directly, or every run pays for a rebuild check.
 
+To check which unit a Core AI model actually runs on, see [Chapter 08](../08-neural-engine/).
+
 ## Speed
 
 Same machine, a 512-token prompt, 128 generated tokens and 5 trials each. MLX used `mlx_lm benchmark`, llama.cpp used `llama-bench` and Core AI used `llm-benchmark` (its command is in Recipe 3):
