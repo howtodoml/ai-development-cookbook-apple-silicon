@@ -82,7 +82,7 @@ python -m mlx_lm generate --model mlx-community/Qwen3-8B-4bit --prompt "$(cat lo
 
 | Run | Prompt tokens/s | Generation tokens/s | Peak memory |
 |---|---:|---:|---:|
-| Short prompt (19 tokens), 250 generated | 16.1 | 27.5 | 4.72 GB |
+| Short prompt (16 tokens), 250 generated | 16.1 | 27.5 | 4.72 GB |
 | Long prompt (2,418 tokens), 128 generated | 912.6 | 24.8 | 5.48 GB |
 
 ## What the numbers show
@@ -95,7 +95,7 @@ Decode slowed by about 10% after the long prompt, from 27.5 to 24.8 tok/s. Every
 
 Peak memory matches the sizing rule. The long run's 5.48 GB is about 4.6 GB of weights, plus 0.38 GB of KV cache, plus working memory. The short run's 4.72 GB is close to the weights alone, because its cache is tiny.
 
-Ignore the short run's prompt speed. At 16.1 tok/s on 19 tokens, it's mostly fixed start-up cost. Measure prefill with a long prompt.
+Ignore the short run's prompt speed. At 16.1 tok/s on 16 tokens, it's mostly fixed start-up cost. Measure prefill with a long prompt.
 
 Apple's own tests with MLX show the same split. On a 4,096-token prompt, Apple reports the M5's time to first token for Qwen3-8B at 4-bit as 3.97x faster than the M4's, while generation was only 1.24x faster. The M5 has 28% more bandwidth than the M4 (153 against 120 GB/s), so generation can only gain about that much. Prefill gains more, from the Neural Accelerators.
 
