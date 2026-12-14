@@ -6,13 +6,19 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 
 **Attention.** The part of each layer that lets a token look at earlier tokens, using query, key and value projections. See [Chapter 01](../chapters/01-concepts/#how-a-language-model-is-put-together).
 
+**Batching.** Serving several requests in one decode step. One pass over the weights serves every request in the batch, but each still reads its own KV cache. See [Chapter 07](../chapters/07-choosing-where-a-model-runs/#step-5-speed).
+
 **Bits per weight.** The average storage per weight, including quantization scales and biases. MLX 4-bit at group size 64 is 4.5.
+
+**Core AI.** Apple's framework, new in 2026, for running your own neural networks on the device. It takes PyTorch models through `torch.export` and saves them as `.aimodel` assets. See [Chapter 06](../chapters/06-conversions/) and [Chapter 07](../chapters/07-choosing-where-a-model-runs/#bringing-a-pytorch-model-into-core-ai).
 
 **Decode.** The phase that generates the answer one token at a time. Limited by memory bandwidth.
 
 **Eager execution.** Running each operation as soon as the code reaches it, one at a time. PyTorch works this way by default.
 
 **Embedding.** The matrix that turns each token ID into a vector.
+
+**Foundation Models framework.** Apple's Swift API for language models. It gives apps the on-device model behind Apple Intelligence, and any other model that conforms to its `LanguageModel` protocol.
 
 **Fuse.** Merging a LoRA adapter into the base weights, so the model runs without the extra matrix multiplies. Fusing into a quantized base can lose the fine-tune.
 
@@ -21,6 +27,8 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 **Greedy decoding.** Always picking the most likely next token. Deterministic, but tiny numeric differences can change the pick when two tokens are nearly tied.
 
 **Group size.** How many weights share one scale and bias in group-wise quantization. MLX's default is 64.
+
+**Guided generation.** Making a model fill a fixed structure. In the Foundation Models framework you mark a Swift type `@Generable`.
 
 **Hidden size.** The length of the vector that represents each token inside the model.
 
@@ -58,11 +66,17 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 
 **Prefill.** The phase that reads the prompt. All prompt tokens share one pass over the weights, so it's limited by compute.
 
+**Private Cloud Compute.** Apple's servers for larger Apple models, built so request data isn't stored. Apps reach it through the Foundation Models framework.
+
 **QLoRA.** LoRA on a base model stored in 4-bit. In MLX, running `mlx_lm lora` on a quantized model is QLoRA.
 
 **Quantization.** Storing weights in fewer bits, with scales to map the small codes back to real values.
 
 **Rank.** In LoRA, the inner size r of the update B × A. Usually 8 to 64, much smaller than the layer width.
+
+**Retrieval-augmented generation (RAG).** Looking up relevant documents and putting them in the prompt. The usual way to give a model facts that change.
+
+**Router.** The part of a system that decides where each request runs: on the device, on a nearby server or in the cloud. See [Chapter 07](../chapters/07-choosing-where-a-model-runs/#putting-the-places-together-with-a-router).
 
 **Safetensors.** A file of named tensors: an 8-byte length, a JSON header, then raw bytes. No code runs on load.
 

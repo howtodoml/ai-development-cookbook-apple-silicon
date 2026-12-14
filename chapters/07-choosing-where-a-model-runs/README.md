@@ -1,5 +1,285 @@
 # 07 Choosing where a model runs
 
-*This chapter hasn't been written yet.*
+The earlier chapters measured what one Mac can do. This one steps back. You have a task you want a model to do. Should the model run on the user's device, on a Mac in your own building, on Apple's servers, or in someone else's cloud?
 
-It will give a practical way to decide whether a workload belongs on the device or in the cloud, and show how Core AI takes a PyTorch model.
+There's rarely one right answer for every request. So this chapter gives you a set of questions, a way to turn the answers into a choice, two sizing recipes, and a pattern for combining several places behind a router.
+
+The sizing figures here are calculated, not measured. They use the method from [Chapter 02](../02-memory-bandwidth-and-speed/), which measured decode at 75% to 83% of its bandwidth ceiling on the M5. Measure on the real hardware, with real prompts, before you promise anyone a number.
+
+## The places a model can run
+
+| Where | What runs there | Good at | Watch out for |
+|---|---|---|---|
+| On the device, Apple's model | The on-device model behind Apple Intelligence, through the Foundation Models framework | Nothing to ship or host. Works offline. No cost per request. | You can't change its base model or see its weights. The device has to support Apple Intelligence. |
+| On the device, your own model | A small model you chose or fine-tuned, through Core AI or MLX Swift | Same privacy and offline benefits, with a model you control | It has to fit the device's memory, and you ship and update it yourself. |
+| Private Cloud Compute | A larger Apple server model, through the Foundation Models framework | Harder requests, with Apple's privacy design | Needs a connection. Access is limited by Apple's terms. |
+| A Mac in your own building | An open model served from a Mac Studio or similar, on your network | Data stays on your premises. Quiet, low power, no data centre. | Serves a team, not thousands of users. You run it. |
+| Third-party cloud | Hosted frontier models | The largest models and the most volume | Data leaves your control. Cost per request. |
+| GPU servers | Any model, in PyTorch or a serving engine | Thousands of concurrent users, large training runs | Cost, power and the people to run them |
+
+A few notes on the Apple rows, as of WWDC26:
+
+- Core AI is Apple's new framework for running your own models on the device. It's the inference framework that powers on-device Apple Intelligence. New neural-network work should go to Core AI. Core ML stays, focused on classic machine learning such as decision trees.
+- The Foundation Models framework now takes other models too. Any model that conforms to its `LanguageModel` protocol can sit behind the same Swift API: the system model, Private Cloud Compute, Core AI, MLX, and cloud providers that ship a package for it.
+- Apps can now call the Apple model on Private Cloud Compute. Apple's guide ties no-cost access to apps with fewer than 2 million first-time App Store downloads in the Small Business Program. Check the current terms before you plan around it.
+- Apple's adapter training toolkit for its on-device model stopped at version 26.0.0. Apple says that version doesn't work with the OS 27 releases. So on OS 27, you can't train a custom adapter for Apple's model. If you need a fine-tuned model on the device, bring your own (see "Do you need to fine-tune?" below).
+
+## Questions to ask first
+
+Ask these before choosing anything. Each one changes the answer.
+
+The outcome:
+
+1. What task does this speed up, and how is success measured today? This sets the quality bar.
+2. What happens when the model is wrong, and who checks its output? This sets how much human review and checking you build in.
+
+Users and devices:
+
+3. Who uses it, how many people, and on what devices? Phones, tablets and Macs point towards on-device. Many users on old devices point towards a server.
+4. How many use it at the same time, at peak? Concurrency sizes a shared server far more than the total number of users does.
+5. Does it have to work offline? If yes, the model has to run on the device.
+
+Data:
+
+6. What data goes in, and how sensitive is it? Which laws, contracts or internal policies apply?
+7. Where must the data stay: on the device, in your building, in a given country, or in a named cloud? The answer maps almost directly to the rows in the table above.
+8. Do you have examples of good outputs? How many, and are you allowed to train on them? This decides whether fine-tuning is possible.
+
+The workload:
+
+9. How long are the inputs and outputs? Context length drives the KV cache, and the KV cache drives memory.
+10. How fast must it answer? Live while someone waits points to the device or a nearby server. An overnight batch can use slower, cheaper options.
+11. How many requests a day, and how spiky?
+12. Text only, or images, audio and scanned documents too?
+
+Models and running it:
+
+13. Are there models or vendors you must use or avoid? What do their licences allow?
+14. Which languages? Small models vary a lot here.
+15. Who runs and updates it after launch? A small team points towards Apple's built-in model or a managed service.
+16. What systems must it connect to? Integration is often most of the work.
+17. What's the budget and the deadline for a pilot?
+
+## From answers to a choice
+
+| If the answers say | Lean towards |
+|---|---|
+| Must work offline, and the data is sensitive | On the device: Apple's model with structured output, or your own small model through Core AI or MLX Swift |
+| Data can't leave the building, and a team of 10 to 50 shares the model | An open model served from a Mac in the building |
+| Hard reasoning, and the data may go to Apple's servers under its privacy design | Private Cloud Compute |
+| The largest models, high volume, and the data is allowed in a named cloud | Third-party cloud, behind a router |
+| Thousands of concurrent users on one model | GPU servers, not Macs |
+
+Most real workloads land in more than one row. That's what the router at the end of this chapter is for.
+
+## Do you need to fine-tune?
+
+Start with the cheapest step that could work, and move up only when it falls short:
+
+1. Prompting. Clear instructions and a few examples. Free, and instant to change.
+2. Structured output. Make the model fill a fixed schema. In the Foundation Models framework that's guided generation with `@Generable`. It fixes missing fields without any training.
+3. Retrieval (RAG). Look up the right document and put it in the prompt. This is how a model gets facts, especially facts that change.
+4. Fine-tuning. Train on examples of the exact behaviour you want. [Chapter 03](../03-mlx-and-fine-tuning/) does this with QLoRA in MLX.
+5. Pretraining. Almost never the answer.
+
+Fine-tuning earns its cost when the problem is behaviour, not knowledge:
+
+- A format or house style that prompting can't hold steady.
+- Field-specific shorthand the base model misreads.
+- Making a small model as good as a big one on one narrow task. That's often what makes running on the device possible.
+- Reliable tool calls, or classification into a fixed set of labels.
+
+Don't fine-tune:
+
+- To teach facts that change. Use retrieval. A fine-tune goes stale and can't cite its source.
+- Without an evaluation set. Nobody can tell whether the fine-tune helped.
+- With only a handful of good examples. Fix the prompt first.
+
+The ongoing cost is real. You collect and clean examples, retrain when the base model changes, and test again after every change, including after quantizing. [Chapter 06](../06-conversions/#open-question-why-one-4-bit-copy-kept-the-fine-tune) shows a 4-bit copy that silently lost a fine-tune while a slightly different 4-bit copy kept it.
+
+## Recipe 1: size a shared Mac for a team
+
+Say ten people need to use one model at once, with up to 8,192 tokens of context each, and the data has to stay in the building. Take Qwen3-32B at MLX 8-bit as the example.
+
+### Step 1: read the model's shape
+
+Qwen's model card gives 32.8B parameters, 64 layers, 64 query heads and 8 KV heads. The config adds a head dimension of 128. You can read all of these from `config.json`, as [Chapter 05](../05-model-formats/) shows.
+
+### Step 2: weights
+
+MLX 8-bit with a group size of 64 is 8 + 32/64 = 8.5 bits per weight:
+
+```
+32.76 × 10⁹ × 8.5 ÷ 8 ≈ 34.8 GB
+```
+
+### Step 3: KV cache
+
+Keys and values, for every layer and KV head, at 2 bytes each:
+
+```
+2 × 64 layers × 8 KV heads × 128 × 2 bytes = 262,144 bytes (256 KiB) per token
+256 KiB × 8,192 tokens ≈ 2.1 GB per user
+2.1 GB × 10 users ≈ 21.5 GB
+```
+
+### Step 4: total, and what fits it
+
+```
+34.8 GB + 21.5 GB ≈ 56.3 GB, plus working memory
+```
+
+The GPU can't use all of a Mac's memory. On the 32 GB test machine its budget was 78% (see Chapter 02, Recipe 1). If larger Macs keep that ratio, a 96 GB Mac allows about 80 GB and a 128 GB Mac about 107 GB. That ratio hasn't been checked on a larger machine, so run `mx.device_info()` on the real one.
+
+The current Mac Studio comes with an M5 Max (up to 128 GB, 460 or 614 GB/s) or an M5 Ultra (96 GB and up, 1.2 TB/s). Either a 128 GB M5 Max or a 96 GB M5 Ultra holds this workload with room to spare.
+
+### Step 5: speed
+
+For one user alone, each new token reads all the weights plus that user's cache:
+
+```
+614 GB/s ÷ (34.8 + 2.1) GB ≈ 17 tokens per second ceiling (M5 Max, 40-core GPU)
+1,200 GB/s ÷ (34.8 + 2.1) GB ≈ 32 tokens per second ceiling (M5 Ultra)
+```
+
+With ten users, the server can batch them. `mlx_lm server` decodes up to 32 batchable requests together by default (`--decode-concurrency 32`). One pass over the weights then serves every active request, but each still reads its own cache:
+
+```
+614 GB/s ÷ (34.8 + 21.5) GB ≈ 11 tokens per second per user, about 109 in total
+1,200 GB/s ÷ (34.8 + 21.5) GB ≈ 21 tokens per second per user, about 213 in total
+```
+
+These are ceilings. Chapter 02 measured 75% to 83% of the ceiling on one stream, and batching adds overhead of its own. Expect less.
+
+Two levers if it doesn't fit or isn't fast enough:
+
+- Use 4-bit weights. That's about 18.4 GB instead of 34.8 GB, at some cost in quality you'd need to measure.
+- Quantize the KV cache with `--kv-bits 8`. In mlx-lm 0.32.2 this turns off batching, so requests are served one at a time. It helps long contexts for a single user more than it helps a team.
+
+### Step 6: serve it
+
+Make the 8-bit copy yourself, then serve it. The download is about 65.5 GB of 16-bit weights, so check your free disk first.
+
+```
+python -m mlx_lm convert --hf-path Qwen/Qwen3-32B --mlx-path qwen3_32b_q8 -q --q-bits 8
+python -m mlx_lm server --model qwen3_32b_q8 --port 8090
+```
+
+The server binds to 127.0.0.1 by default, and it prints a warning that it isn't recommended for production because it only does basic security checks. For a team, put it behind something that handles sign-in and access control. [Chapter 03](../03-mlx-and-fine-tuning/#recipe-5-serve-it) shows how to send it a request.
+
+If use grows past one machine, add a second Mac, or split one model across several with distributed MLX (see [Chapter 03](../03-mlx-and-fine-tuning/#distributed-mlx)).
+
+## Recipe 2: size a model for a device
+
+The same method works for a model that ships inside an app.
+
+A 3B model such as Qwen2.5-3B (3.09B parameters) at MLX 4-bit:
+
+```
+3.09 × 10⁹ × 4.5 ÷ 8 ≈ 1.7 GB of weights
+```
+
+Add the KV cache for the context you'll allow, using Step 3 above with that model's shape. Then check what an app may actually use on the target device. An app gets only part of the device's memory, and the operating system decides how much. Test on the oldest device you plan to support, not the newest.
+
+After quantizing, run your evaluation set again. A fine-tune that's correct at 16 bits can be wrong at 4 bits, as Chapter 06 found.
+
+## Bringing a PyTorch model into Core AI
+
+Apple's WWDC26 sessions "Meet Core AI" and "Dive into Core AI model authoring and optimization" show this route:
+
+1. Capture the graph with standard PyTorch: `torch.export.export(model, example_input)`. Declare dynamic shapes for inputs whose length varies.
+2. Convert with the coreai-torch package. Its `TorchConverter` takes the exported program and the input and output names, and `to_coreai()` returns a Core AI program.
+3. Compress with coreai-opt. It's config-driven: you describe what to compress and what to leave alone. It supports int4, int8, FP4 and FP8 weight compression. Apple's example took SAM3, an 850M-parameter model, from over 3 GB to about 430 MB with 4-bit per-channel symmetric quantization.
+4. Save it as an `.aimodel` asset.
+5. Check from Python that the outputs match the PyTorch original. When they don't, the Core AI Debugger traces tensor values back to the Python source line.
+6. In the app, load it in Swift with `AIModel.load`. Xcode can compile it ahead of time for the target device.
+
+You often don't need steps 1 to 3 by hand. Apple's coreai-models repository has export recipes for popular open model families. [Chapter 06](../06-conversions/#recipe-3-core-ai-with-apples-coreai-models) uses it on Qwen2.5-0.5B. It also exports a model fine-tuned in MLX: fuse into 16-bit with `--dequantize`, then pass the fused folder to the export tool. No PyTorch code of your own is needed.
+
+When plain conversion isn't enough:
+
+- If Core AI lacks an operation, or runs one slowly, you can write a custom Metal kernel and bundle it in the asset.
+- On iPhone and iPad, a model may need re-authoring for power efficiency. Apple's SAM3 example split one model into three separate functions and changed the tensor layout.
+
+## When a runtime doesn't support the model yet
+
+The weights are only numbers. Each runtime needs code that says how they connect.
+
+In MLX:
+
+1. Check the model's `model_type` in `config.json` against the files in `mlx_lm/models/`.
+2. If it's missing, copy the closest existing architecture file and change what differs: attention type, norms, rotary settings, MoE routing. It's usually a few hundred lines.
+3. Run the same prompt through the Hugging Face PyTorch version and compare the logits for the first tokens.
+4. For a missing or slow operation, write a custom Metal kernel with `mx.fast.metal_kernel`.
+5. Send the port upstream, so it stays maintained.
+
+[Chapter 03](../03-mlx-and-fine-tuning/#what-tool-support-means) explains what "supported" means in more detail.
+
+Other routes:
+
+- GGUF with llama.cpp often supports new models quickly. [Chapter 06](../06-conversions/#recipe-2-gguf-q4_k_m) converts to it.
+- When nothing on the Mac supports a model yet, run it in PyTorch on a GPU server and route to it.
+
+## Putting the places together with a router
+
+No single place is best for every request. A router sends each one to the right place.
+
+```
+  Request from the app (phone, tablet, Mac)
+        |
+        v
+  Router: sensitivity, connectivity, difficulty, cost
+        |
+        +--> On the device
+        |      private, offline, no cost per request, fastest first token
+        |
+        +--> Private Cloud Compute
+        |      larger Apple model, needs a connection
+        |
+        +--> A Mac in your building
+        |      your own open model, data stays on site, shared by a team
+        |
+        +--> Third-party cloud
+               largest models, data leaves, only for data allowed to go there
+```
+
+The order the router checks things matters:
+
+1. Sensitivity first. Data never goes further out than your policy allows, however hard the question is.
+2. Then connectivity. Offline means the device, and the app should say when a better answer will need a connection.
+3. Then difficulty and confidence. Start on the device. Go further out when the task needs a bigger model, or when the small model fails a check.
+4. Then cost and latency. Use the cheapest place that meets the quality bar.
+
+Because every model behind the Foundation Models framework uses the same `LanguageModel` protocol, an app can put this router in front of one API and swap what's behind it.
+
+For a working example, see [apple-ai-router](https://github.com/howtodoml/apple-ai-router). It sends the same questions to Apple's on-device model, to Private Cloud Compute and, optionally, to a cloud model and a local MLX server. It records accuracy, latency and token use for each, then uses the results in a Swift router that picks a target per request and logs why.
+
+Make it safe to run:
+
+- Give each place a fallback.
+- Keep a log of where each request went and why.
+- Score every place with one shared test set, so the routing rules rest on measurements.
+- Keep the rules in configuration, not code, so the people who own the policy can read them.
+- When the model drafts something a person acts on, have the person review it. The model drafts and flags. The person decides.
+
+## Measure before you scale
+
+- Build a test set of 100 to 200 real cases with known right answers, with anything identifying removed.
+- Compare the base model, your fine-tune, and a large cloud model as a reference.
+- Track accuracy on the fields that matter, how much people edit the output, time saved, and cost per request.
+- Run a small pilot before buying hardware at scale.
+
+## Sources
+
+- Apple, WWDC26 [Meet Core AI](https://developer.apple.com/videos/play/wwdc2026/324/) (session 324).
+- Apple, WWDC26 [Dive into Core AI model authoring and optimization](https://developer.apple.com/videos/play/wwdc2026/325/) (session 325).
+- Apple, WWDC26 [Integrate on-device AI models into your app using Core AI](https://developer.apple.com/videos/play/wwdc2026/326/) (session 326).
+- Apple, WWDC26 [What's new in the Foundation Models framework](https://developer.apple.com/videos/play/wwdc2026/241/) (session 241).
+- Apple, WWDC26 [Bring an LLM provider to the Foundation Models framework](https://developer.apple.com/videos/play/wwdc2026/339/) (session 339).
+- Apple, WWDC26 [Build with the new Apple Foundation Model on Private Cloud Compute](https://developer.apple.com/videos/play/wwdc2026/319/) (session 319).
+- Apple, [What's new in Apple Intelligence](https://developer.apple.com/wwdc26/guides/apple-intelligence/), WWDC26 guide.
+- Apple, [Foundation Models adapter training](https://developer.apple.com/apple-intelligence/foundation-models-adapter).
+- Apple, [Mac Studio technical specifications](https://www.apple.com/mac-studio/specs/).
+- Qwen, [Qwen3-32B model card](https://huggingface.co/Qwen/Qwen3-32B).
+- mlx-lm 0.32.2, `mlx_lm/server.py` and `SERVER.md`.
+- [apple-ai-router](https://github.com/howtodoml/apple-ai-router), a measured router between on-device, Private Cloud Compute and cloud models.
