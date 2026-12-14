@@ -64,7 +64,7 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 
 **MPS.** Metal Performance Shaders, the PyTorch backend that runs on the Mac GPU.
 
-**Neural Engine.** A fixed-function, power-efficient accelerator, reached through Core ML or Core AI. MLX doesn't use it.
+**Neural Engine.** A fixed-function, power-efficient accelerator, reached through Core ML or Core AI. MLX doesn't use it. Neither framework guarantees it: you state a preference and the framework decides. [Chapter 08](../chapters/08-neural-engine/) shows how to check.
 
 **Norm.** A normalisation step before attention and before the MLP in each layer.
 
