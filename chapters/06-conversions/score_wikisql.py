@@ -9,6 +9,8 @@ answer, and compares it with the reference SQL two ways:
 Usage:
     python score_wikisql.py --model <path or repo> [--adapter-path <path>]
                             --name <label> [--limit 100] [--out answers.jsonl]
+    python score_wikisql.py --llama-server http://127.0.0.1:8091 --name <label>
+                            [--limit 100] [--out answers.jsonl]
     python score_wikisql.py --dump-prompts <folder> [--limit 100]
 
     python score_wikisql.py --score-dir <outputs> --prompts <folder> --name <label>
@@ -17,12 +19,15 @@ Usage:
 plus the references to <folder>/refs.jsonl, for engines run outside Python.
 --score-dir scores the NNN.out files that Core AI's llm-runner printed for
 those prompts.
+--llama-server sends each prompt, unchanged, to a running llama-server's
+/completion endpoint, greedily, so a GGUF file is scored the same way.
 """
 
 import argparse
 import json
 import re
 import time
+import urllib.request
 from pathlib import Path
 
 from datasets import load_dataset
@@ -46,6 +51,26 @@ def parse_llm_runner(text):
     return answer, int(m.group(1)) if m else None
 
 
+def server_generate(url, prompt, max_tokens):
+    """Greedy completion of a raw prompt from llama.cpp's llama-server.
+
+    A GGUF file can carry the model's own sampling defaults, copied from
+    generation_config.json, and llama.cpp applies them to any setting the
+    request leaves out. Qwen's include a repetition penalty of 1.1, so it
+    is turned off here along with everything else that isn't greedy.
+    """
+    body = json.dumps({"prompt": prompt, "n_predict": max_tokens,
+                       "temperature": 0, "top_k": 1,
+                       "repeat_penalty": 1.0,
+                       "cache_prompt": False}).encode()
+    req = urllib.request.Request(url.rstrip("/") + "/completion", data=body,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:
+        out = json.load(r)
+    finish = "stop" if out["stop_type"] in ("eos", "word") else "length"
+    return out["content"], finish
+
+
 def normalise(sql):
     sql = re.sub(r"\s+", " ", sql.strip().lower())
     return sql.rstrip(";").strip()
@@ -62,6 +87,7 @@ def main():
     ap.add_argument("--dump-prompts")
     ap.add_argument("--score-dir")
     ap.add_argument("--prompts")
+    ap.add_argument("--llama-server")
     args = ap.parse_args()
 
     if args.score_dir:
@@ -80,19 +106,28 @@ def main():
                 f.write(json.dumps({"i": i, "ref": ref}) + "\n")
         print(f"wrote {len(rows)} prompts to {folder}")
         return
-    if not (args.model and args.name):
-        ap.error("--model and --name are needed unless --dump-prompts is given")
+    if not ((args.model or args.llama_server) and args.name):
+        ap.error("--model or --llama-server, and --name, are needed "
+                 "unless --dump-prompts is given")
 
-    model, tok = load(args.model, adapter_path=args.adapter_path)
+    if args.llama_server:
+        def generate(prompt):
+            return server_generate(args.llama_server, prompt, args.max_tokens)
+    else:
+        model, tok = load(args.model, adapter_path=args.adapter_path)
+
+        def generate(prompt):
+            text, finish = "", None
+            for r in stream_generate(model, tok, prompt, max_tokens=args.max_tokens):
+                text += r.text
+                finish = r.finish_reason
+            return text, finish
 
     exact = norm = stopped = 0
     records = []
     t0 = time.perf_counter()
     for i, (prompt, ref) in enumerate(rows):
-        text, finish = "", None
-        for r in stream_generate(model, tok, prompt, max_tokens=args.max_tokens):
-            text += r.text
-            finish = r.finish_reason
+        text, finish = generate(prompt)
         got = text.strip().split("\n")[0].strip()
         e = got == ref
         n = normalise(got) == normalise(ref)

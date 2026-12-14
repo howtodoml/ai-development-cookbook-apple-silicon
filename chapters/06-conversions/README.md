@@ -257,8 +257,38 @@ Training had the same 2.933M trainable parameters. Validation loss went from 2.7
 
 At the same 4.50 bits and the same group size of 64, the fine-tune trained on the 4-bit base kept none of its 44, and this one kept 24 of its 50. So group size isn't the whole story. How the fine-tune was trained matters too. Why it matters isn't known.
 
+### As GGUF
+
+The fine-tune trained on the 16-bit base also goes through Recipe 2. The converter needs one change first. `mlx_lm fuse` saved the tokenizer settings in the transformers 5 layout, with a list under `extra_special_tokens`. The converter's environment has transformers 4.57.6, which expects that list under `additional_special_tokens` and fails on it. A side folder fixes this without touching `fused16`. It links to `fused16`'s files and holds a copy of `tokenizer_config.json` with the key renamed:
+
+```
+mkdir -p fused16_hf
+ln -sf ../fused16/model.safetensors ../fused16/model.safetensors.index.json ../fused16/config.json ../fused16/generation_config.json ../fused16/tokenizer.json ../fused16/chat_template.jinja fused16_hf/
+python3 -c "import json; c = json.load(open('fused16/tokenizer_config.json')); c['additional_special_tokens'] = c.pop('extra_special_tokens'); json.dump(c, open('fused16_hf/tokenizer_config.json', 'w'), indent=2)"
+python ~/src/llama.cpp/convert_hf_to_gguf.py fused16_hf --outtype f16 --outfile fused16_f16.gguf
+llama-quantize fused16_f16.gguf fused16_q4_k_m.gguf Q4_K_M
+```
+
+The F16 file holds `fused16`'s weights cast to float16, bit for bit the same as MLX's own float16 cast. The Q4_K_M file is 397,807,584 bytes, or 6.44 bits per weight, with the same fallbacks as in Recipe 2.
+
+`score_wikisql.py` scores a GGUF file through `llama-server`. It sends each prompt unchanged to the server's `/completion` endpoint and decodes greedily:
+
+```
+llama-server -m fused16_q4_k_m.gguf --port 8091 -np 1 -c 4096
+python score_wikisql.py --llama-server http://127.0.0.1:8091 --name gguf16_q4_k_m
+```
+
+| Model | Bits per weight | Exact match | Stopped by itself | Same answer as the adapter |
+|---|---:|---:|---:|---:|
+| GGUF F16 | 16 | 51 | 100 | 92 |
+| GGUF Q4_K_M | 6.44 | 48 | 100 | 81 |
+
+- The F16 file gave the same 100 answers as `fused16` cast to float16 in MLX. That cast alone changes 10 answers from the bfloat16 `fused16`, and scores 51 against 49. So llama.cpp added no change of its own at 16 bits.
+- Q4_K_M kept 48 of the adapter's 50. It gained 2 matches and lost 4. That's the best of the 4-bit copies here, but it also has the most bits: 6.44, against 5.00 for group 32 and 4.50 for group 64. So it doesn't show that K-quants beat MLX's groups at the same size.
+
+The first run scored 44 at F16 and 42 at Q4_K_M, and 28 of the F16 answers differed from `fused16`. The weights and the prompt tokens matched. Along the same tokens, the two engines' probabilities agreed to within 0.004 on the prompts checked. The difference was in sampling. The converter copies `generation_config.json` into the GGUF file as `general.sampling.*` settings. For this model they are temperature 0.7, top-p 0.8, top-k 20 and a repetition penalty of 1.1. llama.cpp applies them to any setting a request leaves out. That first request set temperature and top-k, but not the penalty, so every token already in the prompt was marked down. The answers copy column names from the prompt, so `SELECT Pick` became `SELECT MIN Pick` and `Format` became `Formats`. The MLX runs don't apply these settings. The script now sends `repeat_penalty` as 1.0. On the command line, `--repeat-penalty 1.0` does the same.
+
 Still to do:
 
 - Why the fine-tune trained on the 16-bit base survives group-64 quantization and the one trained on the 4-bit base doesn't.
 - What the coreai-models cpp extensions do, and whether the torch 2.9.0 warning matters.
-- A GGUF Q4_K_M of the fine-tune, for completeness.
