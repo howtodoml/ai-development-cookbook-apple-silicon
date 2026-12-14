@@ -1,0 +1,142 @@
+"""Exact-match accuracy on the mlx-community/wikisql test set.
+
+Generates greedily from each test prompt, takes the first line of the
+answer, and compares it with the reference SQL two ways:
+  exact       - identical after trimming spaces at both ends
+  normalised  - identical after also lower-casing, collapsing runs of
+                spaces and dropping a trailing semicolon
+
+Usage:
+    python score_wikisql.py --model <path or repo> [--adapter-path <path>]
+                            --name <label> [--limit 100] [--out answers.jsonl]
+    python score_wikisql.py --dump-prompts <folder> [--limit 100]
+
+    python score_wikisql.py --score-dir <outputs> --prompts <folder> --name <label>
+
+--dump-prompts writes each prompt to <folder>/NNN.txt, byte for byte,
+plus the references to <folder>/refs.jsonl, for engines run outside Python.
+--score-dir scores the NNN.out files that Core AI's llm-runner printed for
+those prompts.
+"""
+
+import argparse
+import json
+import re
+import time
+from pathlib import Path
+
+from datasets import load_dataset
+from mlx_lm import load, stream_generate
+
+
+def split_example(text):
+    prompt, sep, answer = text.partition("\nA:")
+    if not sep:
+        raise ValueError(f"no '\\nA:' in example: {text[:80]!r}")
+    return prompt + sep, answer.strip()
+
+
+def parse_llm_runner(text):
+    """Answer text and generated-token count from llm-runner's stdout."""
+    _, sep, rest = text.partition("Generating...\n")
+    if not sep:
+        raise ValueError("no 'Generating...' line")
+    answer = rest.split("Performance Summary")[0]
+    m = re.search(r"^Generation:\s+[\d.]+ms, (\d+) tokens", rest, re.M)
+    return answer, int(m.group(1)) if m else None
+
+
+def normalise(sql):
+    sql = re.sub(r"\s+", " ", sql.strip().lower())
+    return sql.rstrip(";").strip()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model")
+    ap.add_argument("--adapter-path")
+    ap.add_argument("--name")
+    ap.add_argument("--limit", type=int, default=100)
+    ap.add_argument("--max-tokens", type=int, default=64)
+    ap.add_argument("--out")
+    ap.add_argument("--dump-prompts")
+    ap.add_argument("--score-dir")
+    ap.add_argument("--prompts")
+    args = ap.parse_args()
+
+    if args.score_dir:
+        score_files(args)
+        return
+
+    test = load_dataset("mlx-community/wikisql", split="test")
+    rows = [split_example(r["text"]) for r in test.select(range(min(args.limit, len(test))))]
+
+    if args.dump_prompts:
+        folder = Path(args.dump_prompts).expanduser()
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(folder / "refs.jsonl", "w") as f:
+            for i, (prompt, ref) in enumerate(rows):
+                (folder / f"{i:03d}.txt").write_bytes(prompt.encode())
+                f.write(json.dumps({"i": i, "ref": ref}) + "\n")
+        print(f"wrote {len(rows)} prompts to {folder}")
+        return
+    if not (args.model and args.name):
+        ap.error("--model and --name are needed unless --dump-prompts is given")
+
+    model, tok = load(args.model, adapter_path=args.adapter_path)
+
+    exact = norm = stopped = 0
+    records = []
+    t0 = time.perf_counter()
+    for i, (prompt, ref) in enumerate(rows):
+        text, finish = "", None
+        for r in stream_generate(model, tok, prompt, max_tokens=args.max_tokens):
+            text += r.text
+            finish = r.finish_reason
+        got = text.strip().split("\n")[0].strip()
+        e = got == ref
+        n = normalise(got) == normalise(ref)
+        exact += e
+        norm += n
+        stopped += finish == "stop"
+        records.append({"i": i, "ref": ref, "got": got, "exact": e,
+                        "normalised": n, "finish": finish})
+    secs = time.perf_counter() - t0
+
+    total = len(rows)
+    print(f"{args.name}: exact {exact}/{total}, normalised {norm}/{total}, "
+          f"stopped by itself {stopped}/{total}, {secs:.0f} s")
+    if args.out:
+        with open(args.out, "a") as f:
+            for rec in records:
+                f.write(json.dumps({"name": args.name, **rec}) + "\n")
+
+
+def score_files(args):
+    refs = [json.loads(l) for l in open(Path(args.prompts).expanduser() / "refs.jsonl")]
+    out_dir = Path(args.score_dir).expanduser()
+    exact = norm = stopped = 0
+    records = []
+    for r in refs:
+        text = (out_dir / f"{r['i']:03d}.out").read_text()
+        answer, tokens = parse_llm_runner(text)
+        got = answer.strip().split("\n")[0].strip()
+        e = got == r["ref"]
+        n = normalise(got) == normalise(r["ref"])
+        stop = tokens is not None and tokens < args.max_tokens
+        exact += e
+        norm += n
+        stopped += stop
+        records.append({"i": r["i"], "ref": r["ref"], "got": got, "exact": e,
+                        "normalised": n, "finish": "stop" if stop else "length"})
+    total = len(refs)
+    print(f"{args.name}: exact {exact}/{total}, normalised {norm}/{total}, "
+          f"stopped by itself {stopped}/{total}")
+    if args.out:
+        with open(args.out, "a") as f:
+            for rec in records:
+                f.write(json.dumps({"name": args.name, **rec}) + "\n")
+
+
+if __name__ == "__main__":
+    main()

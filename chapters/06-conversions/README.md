@@ -151,13 +151,15 @@ All three runs got the same raw 50-token prompt, with no chat template:
 
 The decode figures are single 27-token runs, not benchmarks.
 
+On all 100 WikiSQL test examples (scored in the next section), Core AI fp16 gave the same answer as MLX `fused_fp16` every time, word for word. The 4-bit copy is a different story.
+
 So the route works. Fine-tune in MLX, fuse into 16-bit, then export the folder to Core AI. You don't need any PyTorch code of your own in between.
 
-## Open question: why one 4-bit copy kept the fine-tune
+## Why some 4-bit copies keep the fine-tune
 
-> **Status: open.** Everything in this section rests on one prompt. The explanation at the end is a hypothesis. It will be updated once every variant has been scored on the WikiSQL test set.
+> **Status: partly answered.** The scores on the WikiSQL test set below replace the single-prompt results. Why group size matters is still a hypothesis.
 
-Core AI's 4-bit copy kept the fine-tune. The 4-bit fuse in MLX from [Chapter 03](../03-mlx-and-fine-tuning/) lost it. Both are about 4.5 bits per weight.
+On the one Terrence Ross prompt, Core AI's 4-bit copy kept the fine-tune. The 4-bit fuse in MLX from [Chapter 03](../03-mlx-and-fine-tuning/) lost it. Both are about 4.5 bits per weight.
 
 Three more MLX runs on the same 50-token prompt:
 
@@ -190,11 +192,42 @@ Re-quantizing at group 64 moved about 14% of the codes, even in layers 0 to 7, w
 
 Group 32 moves more than half the codes, as you'd expect on a different grid. Codes on different grids can't be compared one for one.
 
-What holds so far: at a group or block size of 32 the fine-tune survived, in both MLX and Core AI. At group size 64 it didn't, even though Core AI's version has no more bits than MLX's group-64 version. The likely reason is that smaller groups give each weight a finer step, so a small change is less likely to be lost in rounding. That's still a hypothesis.
+### Scored on the test set
+
+One prompt can't show how much of a fine-tune survived. [`score_wikisql.py`](score_wikisql.py) scores a model on the 100 examples in the `mlx-community/wikisql` test set. It generates greedily from each prompt, up to 64 tokens, and compares the first line of the answer with the reference SQL:
+
+```
+python score_wikisql.py --model <model folder or repo> [--adapter-path adapters] --name <label>
+```
+
+Core AI models run in Swift, so the script can also write the prompts out for `llm-runner` and score what it printed. Its usage text shows how.
+
+| Model | Bits per weight | Exact match | Stopped by itself |
+|---|---:|---:|---:|
+| Base model, no fine-tune | 4.50 | 0 | 0 |
+| Separate adapter | 4.50 + adapter | 44 | 100 |
+| `fused_fp16` | 16 | 44 | 100 |
+| Core AI fp16 | 16 | 44 | 100 |
+| `fused_q8` | 8.50 | 44 | 100 |
+| `fused_fp16` re-quantized, group 32 | 5.00 | 22 | 71 |
+| Core AI 4bit, block size 32 | 4.51 | 19 | 81 |
+| Fused into the 4-bit base, group 64 | 4.50 | 0 | 0 |
+| `fused_fp16` re-quantized, group 64 | 4.50 | 0 | 0 |
+
+Exact match means identical after trimming spaces at the ends. The script also reports a looser match, ignoring case and spacing. It's 3 to 5 higher on the rows that scored, but it also forgives a wrong value such as `'G9'` for `'g9'`, so exact match is the figure to quote.
+
+Here's what the table shows:
+
+- Fusing into 16-bit costs nothing. `fused_fp16` gave the adapter's answer on all 100 examples. So did Core AI fp16.
+- The 8-bit copy scored the same 44, though 9 of its answers differed. It got 2 right that the 16-bit model missed and missed 2 that it got right.
+- Group size 64 lost the fine-tune completely, in both 4-bit fuses. At least 96 of each copy's 100 answers were prose, as from the base model, and none matched.
+- Group or block size 32 kept about half of it: 22 in MLX and 19 in Core AI, against 44. The single prompt made it look fully kept. The copies that failed to stop ran on with extra `AND` conditions or a repeated `A:` line.
+- 44 out of 100 is the fine-tune's own ceiling, not a conversion loss. Its misses are wrong columns or an aggregate the reference doesn't have, such as `MIN Pick` for `Pick`.
+
+What holds now: at 8 or 16 bits the fine-tune survives in full. At about 4.5 to 5 bits, a group or block size of 32 keeps about half of it and a group size of 64 keeps none. Core AI's 4bit copy and MLX's group-64 copy have the same bits per weight, so bit count alone doesn't decide it. The likely reason is still that smaller groups give each weight a finer step, so a small change is less likely to be lost in rounding. That part remains a hypothesis.
 
 Still to do:
 
-- Exact-match accuracy on 100 WikiSQL test examples for the adapter, `fused_fp16`, an 8-bit fuse, the group-64 and group-32 re-quantizations, and Core AI fp16 and 4bit.
 - Whether a LoRA trained on the full-precision base, not the 4-bit one, survives group-64 quantization.
 - What the coreai-models cpp extensions do, and whether the torch 2.9.0 warning matters.
 - A GGUF Q4_K_M of the fine-tune, for completeness.

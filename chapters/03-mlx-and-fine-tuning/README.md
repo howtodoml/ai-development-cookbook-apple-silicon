@@ -311,14 +311,14 @@ python -m mlx_lm fuse --model mlx-community/Qwen2.5-0.5B-Instruct-4bit --adapter
 
 This merges the adapter into the base and quantizes the result back to 4-bit, at group size 64. The fused model ran at base speed, 325.8 tokens/s with a peak of 0.339 GB. But it had lost the fine-tune. Its answer was the base model's made-up prose again, almost word for word.
 
-The first explanation was simple. At 4-bit each group has only 16 levels, and the fine-tune's change was smaller than the step between levels, so rounding put the weights back. [Chapter 06](../06-conversions/#open-question-why-one-4-bit-copy-kept-the-fine-tune) tested that further, and it doesn't hold as stated:
+The first explanation was simple. At 4-bit each group has only 16 levels, and the fine-tune's change was smaller than the step between levels, so rounding put the weights back. [Chapter 06](../06-conversions/#why-some-4-bit-copies-keep-the-fine-tune) tested that further, and it doesn't hold as stated:
 
 - Re-quantizing the 16-bit fused model at group size 64 also lost the fine-tune.
-- Re-quantizing it at group size 32 kept it.
-- Core AI's 4-bit export, with a block size of 32, kept it too, at about the same bits per weight as MLX's group-64 copy.
+- Re-quantizing it at group size 32 kept about half of it.
+- Core AI's 4-bit export, with a block size of 32, also kept about half, at about the same bits per weight as MLX's group-64 copy.
 - The fused weights didn't simply snap back onto the base's 4-bit grid. Only about 85% to 89% of the codes in the adapted layers stayed the same.
 
-So bit count alone doesn't decide it. The likely factor is group size: smaller groups give each weight a finer step, so a small change is less likely to be lost. That's a hypothesis, resting on one prompt. Chapter 06 will be updated once every variant has been scored on the WikiSQL test set.
+So bit count alone doesn't decide it. The likely factor is group size: smaller groups give each weight a finer step, so a small change is less likely to be lost. That's still a hypothesis. [Chapter 06](../06-conversions/#scored-on-the-test-set) scores every variant on the 100 test examples. The separate adapter gets 44 exact matches, the group-32 copy 22, and both group-64 copies 0.
 
 What's safe to say now: fusing into a quantized base isn't free. Keep the adapter separate, fuse into 16-bit, or quantize with care, and always re-test after fusing.
 
@@ -338,7 +338,7 @@ Run each one with the same `generate` command as before, pointing `--model` at t
 | `fused_fp16` | correct SQL | 116.8 | 1.027 GB |
 | `fused_q8` (8.501 bits per weight) | correct SQL | 204.8 | 0.586 GB |
 
-Both kept the fine-tune on this prompt. The 8-bit copy runs about 1.75 times faster than 16-bit in about 57% of the memory.
+Both kept the fine-tune on this prompt. On the 100 test examples, both matched the separate adapter's 44 exact answers, and `fused_fp16` gave the adapter's answer every time. The 8-bit copy runs about 1.75 times faster than 16-bit in about 57% of the memory.
 
 Decode speed follows the bytes read per token, as [Chapter 02](../02-memory-bandwidth-and-speed/) predicts. The model has 494M parameters:
 
@@ -430,7 +430,6 @@ mlx-lm can run one large model across a cluster, and fine-tune across one. Apple
 
 ## Still to do
 
-- Exact-match accuracy on the 100 WikiSQL test examples for the separate adapter and every fused copy. Chapter 06 tracks this.
 - Whether a LoRA trained on the full-precision base, not the 4-bit one, survives group-64 quantization.
 
 ## Sources

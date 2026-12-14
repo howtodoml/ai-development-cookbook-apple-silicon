@@ -96,7 +96,7 @@ Don't fine-tune:
 - Without an evaluation set. Nobody can tell whether the fine-tune helped.
 - With only a handful of good examples. Fix the prompt first.
 
-The ongoing cost is real. You collect and clean examples, retrain when the base model changes, and test again after every change, including after quantizing. [Chapter 06](../06-conversions/#open-question-why-one-4-bit-copy-kept-the-fine-tune) shows a 4-bit copy that silently lost a fine-tune while a slightly different 4-bit copy kept it.
+The ongoing cost is real. You collect and clean examples, retrain when the base model changes, and test again after every change, including after quantizing. [Chapter 06](../06-conversions/#why-some-4-bit-copies-keep-the-fine-tune) shows a 4-bit copy that silently lost a fine-tune, while a slightly different 4-bit copy kept about half of it.
 
 ## Recipe 1: size a shared Mac for a team
 
