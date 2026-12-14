@@ -119,7 +119,7 @@ Linear-attention layers keep a small, fixed-size state instead of a KV cache tha
 
 There are extra tensors whose names start with `mtp.`. This is likely a multi-token-prediction head, which can draft tokens ahead the way speculative decoding does. [Chapter 02](../02-memory-bandwidth-and-speed/#speculative-decoding) measures speculative decoding with a separate draft model.
 
-The full-attention `q_proj` is [8192, 4096], twice the hidden size. The header alone can't say whether that's more heads or a gate packed into the projection.
+The full-attention `q_proj` is [8192, 4096], twice the hidden size. The header alone can't say why, but the runtime code can. In mlx-lm 0.32.2, `qwen3_5.py` reuses the attention code from `qwen3_next.py`. It gives each head two outputs from `q_proj`: a query and a gate. At run time it splits each head's slice in half. After attention, it multiplies the result by the sigmoid of the gate, then applies `o_proj`. So the queries are 4,096 wide, the same as the hidden size, and the other 4,096 rows are the gate. The gate lets the model turn down each head's output, value by value, for every token.
 
 A runtime needs code for linear attention to run this model at all. Check support in MLX, llama.cpp or Core AI before you plan around it.
 
@@ -135,7 +135,3 @@ A runtime needs code for linear attention to run this model at all. Check suppor
 Avoid pickle files from sources you don't trust.
 
 [Chapter 06](../06-conversions/) converts one model into the main formats by hand.
-
-## Still to do
-
-- Find out what the Qwen3.5-9B `q_proj` shape means: more heads, or a packed gate.
