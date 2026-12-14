@@ -1,6 +1,6 @@
 # 03 MLX and fine-tuning
 
-This chapter has two halves. The first explains how MLX works: arrays in unified memory, lazy evaluation, and function transforms such as `mx.grad` and `mx.compile`. A small script shows each idea on a real machine. The second half fine-tunes a small model with QLoRA, fuses the result in three ways and serves it. It also shows two ways a fine-tune can quietly go wrong.
+This chapter has two halves. The first explains how MLX works: arrays in unified memory, lazy evaluation, and function transforms such as `mx.grad` and `mx.compile`. A small script shows each idea on a real machine. The second half fine-tunes a small model with QLoRA, fuses the result in three ways and serves it. It also shows two ways a fine-tune can quietly go wrong. Last, it measures how much memory LoRA and QLoRA need on an 8B model.
 
 All numbers come from the M5 MacBook Pro described in [Chapter 00](../00-about-this-book/) (base M5, 32 GB, 153 GB/s). The software was mlx 0.32.5 and mlx-lm 0.32.2.
 
@@ -378,6 +378,43 @@ The command line's prompt was 51 tokens and the server's was 50. `$(cat prompt.t
 With the space removed, the prompt was 50 tokens on both paths, and every model that kept the fine-tune gave clean SQL. The 4-bit fuse in Recipe 3 still gave prose with the fixed prompt, so the space wasn't why it failed.
 
 The lesson: match the training format exactly, down to the whitespace.
+
+## Recipe 6: LoRA or QLoRA on a 32 GB Mac?
+
+The WikiSQL model is tiny, so memory never mattered. At 8B it does. This recipe trains the same adapter on Qwen3-8B twice. The only difference is the frozen base: 4-bit for QLoRA, 16-bit for LoRA.
+
+mlx-lm 0.32.2 doesn't show peak memory while it trains. [`lora_peak.py`](lora_peak.py) runs `mlx_lm lora` with the same arguments and prints MLX's peak memory for the whole run when it finishes:
+
+```
+python lora_peak.py --model mlx-community/Qwen3-8B-4bit --train --data mlx-community/wikisql --iters 50 --num-layers 16 --batch-size 4 --learning-rate 1e-5 --steps-per-report 10 --steps-per-eval 1000 --val-batches 5 --adapter-path adapters_qlora
+python lora_peak.py --model Qwen/Qwen3-8B --train --data mlx-community/wikisql --iters 50 --num-layers 16 --batch-size 4 --learning-rate 1e-5 --steps-per-report 10 --steps-per-eval 1000 --val-batches 5 --adapter-path adapters_lora
+```
+
+These are Recipe 2's settings, cut to 50 steps, since only memory and speed matter here. The second command downloads about 16 GB the first time.
+
+| | QLoRA (4-bit base) | LoRA (16-bit base) |
+|---|---:|---:|
+| Trainable parameters | 9.699M of 8,190.7M, 0.118% | the same |
+| Frozen weights, calculated | about 4.6 GB | about 16.4 GB |
+| Peak memory | 8.18 GB | 20.32 GB |
+| Peak minus weights | about 3.6 GB | about 3.9 GB |
+| Training speed | 341 to 374 tok/s | 322 to 369 tok/s |
+| Validation loss, start and step 50 | 2.930, 1.147 | 2.806, 1.116 |
+
+The trainable count checks out by hand, the same way as in Recipe 2. Qwen3-8B has a hidden size of 4,096, 8 KV heads of 128 (so k and v output 1,024) and an MLP width of 12,288. With rank 8 on all seven projections, that's 606,208 per layer, or 9,699,328 across 16 layers.
+
+What the runs show:
+
+- Peak memory is the frozen weights plus a few GB. The adapter itself is small. Its weights, gradients and Adam's two state values, at 4 bytes each, come to about 0.16 GB. The rest of the extra is activations and working buffers. These examples are short, about 92 tokens each. Longer examples or a bigger batch will need more.
+- LoRA on an 8B model fits a 32 GB Mac. Its 20.32 GB peak leaves about 6.5 GB of the 26.8 GB GPU budget from [Chapter 02](../02-memory-bandwidth-and-speed/#recipe-1-find-your-machines-numbers). With much longer sequences, that headroom would go.
+- QLoRA wasn't slower here. Both ran at about 350 tok/s. Dequantizing the base on the fly didn't show up at this size.
+- The 16-bit base started at a lower validation loss, 2.806 against 2.930, and stayed slightly ahead. That's the cost of the 4-bit base. Five validation batches and 50 steps are too few to say how big the gap is after a full run.
+
+So, on a 32 GB Mac with short training examples:
+
+- Up to about 8B, LoRA fits, and its base is full quality.
+- At about 14B, LoRA doesn't fit. The 16-bit weights alone are about 28 GB. QLoRA's 4-bit weights are about 8 GB, which leaves plenty of room. That's an estimate, not a measurement.
+- If you'll serve the model at 4-bit anyway, QLoRA trains against the weights you'll ship. Recipe 3 shows why that matters.
 
 ## Distributed MLX
 
