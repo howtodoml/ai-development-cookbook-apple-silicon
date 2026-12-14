@@ -238,17 +238,44 @@ The answers were short, 47 tokens or fewer, so decode speed comes from separate 
 What the runs show:
 
 - Decode memory fell exactly as the sums say. At 8,394 tokens, 8-bit should save 0.58 GB and 4-bit 0.90 GB. They saved 0.58 and 0.89. At 16,693 tokens the sums give 1.16 and 1.77 GB, and the runs saved 1.16 and 1.78.
-- Prefill got slower and used more memory, not less. mlx-lm uses MLX's fused attention kernel only when the cache is 16-bit. Once the cache is quantized, attention builds the full table of scores for each 2,048-token chunk of the prompt against the whole cache. At 16,693 tokens the prefill peak rose from 7.63 to about 10 GB, and prefill speed fell by about a third. A smaller `--prefill-step-size` should lower that peak. That wasn't measured here.
+- Prefill got slower and used more memory, not less. mlx-lm uses MLX's fused attention kernel only when the cache is 16-bit. Once the cache is quantized, attention builds the full table of scores for each 2,048-token chunk of the prompt against the whole cache. At 16,693 tokens the prefill peak rose from 7.63 to about 10 GB, and prefill speed fell by about a third. A smaller chunk shrinks that table. The next part measures it.
 - Decode got only a little faster. At 8,394 tokens, 22.0 tok/s became 21.6 at 8-bit and 23.0 at 4-bit, which is within run-to-run variation. At 16,700 tokens, 4-bit went from 17.9 to 19.9 tok/s, 11% faster. The bytes read per token fell by about a quarter, from about 7.1 GB to 5.3 GB, but quantized attention is slower than the fused kernel, and that eats most of the gain.
 - 8-bit didn't change a single token in either run. 4-bit did. At 16,693 tokens it got two lookups wrong where the 16-bit run got one wrong. At 8,394 tokens the default start kept every answer, but starting at token 0 changed a quantity from 1,343 to 2,543.
 
-So a quantized KV cache saves memory during decode, and on this model it does little for speed. It helps most when the decode-time cache is what doesn't fit, and only if prefill's higher peak still fits. Start with 8-bit and the default start. Try 4-bit only after checking answers on your own long inputs. Qwen3-8B has only 8 KV heads, so its cache is small for its size. A model with more KV bytes per token, such as Qwen3-32B at 256 KiB, has more to gain.
+#### With a smaller prefill step
+
+`--prefill-step-size` sets how many prompt tokens go through the model at a time. The default is 2,048. A smaller step makes the table of scores smaller. These runs repeat the 16,693-token test in a new session, at three step sizes:
+
+```
+python decode_speed.py --model mlx-community/Qwen3-8B-4bit --prompt long --rows 640 --save base_long16.json
+python decode_speed.py --model mlx-community/Qwen3-8B-4bit --prompt long --rows 640 --kv-bits 4 --prefill-step-size 512 --reference base_long16.json
+```
+
+| KV cache | Prefill step | Prefill tok/s | Prefill peak | Decode peak | Answers right |
+|---|---:|---:|---:|---:|---:|
+| 16-bit | 2,048 | 758.3 | 7.63 GB | 7.11 GB | 2 of 3 |
+| 16-bit | 512 | 734.6 | 7.51 GB | 7.10 GB | 2 of 3 |
+| 8-bit | 2,048 | 463.1 | 10.58 GB | 5.95 GB | 2 of 3 |
+| 8-bit | 512 | 497.2 | 7.72 GB | 5.95 GB | 2 of 3 |
+| 4-bit | 2,048 | 469.6 | 9.96 GB | 5.33 GB | 1 of 3 |
+| 4-bit | 1,024 | 484.9 | 7.77 GB | 5.33 GB | 1 of 3 |
+| 4-bit | 512 | 504.5 | 7.13 GB | 5.33 GB | 1 of 3 |
+
+What the runs show:
+
+- The extra prefill memory almost went away. At a step of 512, the 8-bit cache's prefill peak fell from 10.58 to 7.72 GB, and the 4-bit cache's from 9.96 to 7.13 GB. Both are now close to the 16-bit run's 7.63 GB.
+- Prefill got a little faster, not slower: about 7% for both 8-bit and 4-bit. A smaller table of scores is less to write and read. Prefill is still about a third slower than with a 16-bit cache.
+- The 16-bit cache barely changed. The fused kernel never builds the full table, so the step matters little there.
+- The step didn't change the decode peak or the scores. Every 8-bit run matched the 16-bit run token for token. Every 4-bit run differed from it at token 2 and got the same extra lookup wrong.
+- At the default step, the prefill peaks match the earlier table exactly. Prefill speeds differ by a few percent between the two sessions, so compare within one table.
+
+So a quantized KV cache saves memory during decode, and on this model it does little for speed. It helps most when the decode-time cache is what doesn't fit. Set `--prefill-step-size 512` with it, so prefill doesn't need more memory than a 16-bit cache would. Start with 8-bit and the default start. Try 4-bit only after checking answers on your own long inputs. Qwen3-8B has only 8 KV heads, so its cache is small for its size. A model with more KV bytes per token, such as Qwen3-32B at 256 KiB, has more to gain.
 
 ### Which one to try first
 
 1. Fewer bytes, if you can accept a smaller or lower-bit model. It's the most dependable gain, but it's a different model, so check quality first.
 2. Speculative decoding, if the output is predictable. It doesn't change the model, and it can double the speed on code.
-3. A quantized KV cache, if memory at long context is the problem. It's a memory tool more than a speed tool.
+3. A quantized KV cache, if memory at long context is the problem. It's a memory tool more than a speed tool. Lower `--prefill-step-size` with it.
 
 ## What fits
 
@@ -279,7 +306,6 @@ The 16 GB GPU budget hasn't been measured yet. These tables assume about 10.5 GB
 
 - Run the same measurements on the M1 Pro. The prediction is that the M1 Pro decodes faster and the M5 prefills faster.
 - Measure the M1 Pro's GPU budget.
-- Try a smaller `--prefill-step-size` with a quantized KV cache, to see how far it lowers the prefill peak.
 
 ## Sources
 
