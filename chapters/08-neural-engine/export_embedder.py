@@ -5,7 +5,10 @@ Core AI's specializer reports for every operation, and a reference
 embedding from the original float32 PyTorch model.
 
 Usage:
-    python export_embedder.py --out <folder> [--seq 128]
+    python export_embedder.py --out <folder> [--seq 128] [--batch 1]
+
+A batch is filled by cycling through the test sentences, so with four
+sentences a batch of 8 holds each one twice.
 """
 
 import os
@@ -88,10 +91,22 @@ def tokenize(tok, seq):
             enc["attention_mask"].astype(np.int32))
 
 
+def rows(start, batch, n):
+    """Sentence indices for one batch: the n sentences, taken in turn."""
+    return [(start + j) % n for j in range(batch)]
+
+
+def asset_stem(batch, seq):
+    if batch == 1:
+        return f"bge_base_fp16_s{seq}"
+    return f"bge_base_fp16_b{batch}_s{seq}"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--seq", type=int, default=128)
+    ap.add_argument("--batch", type=int, default=1)
     args = ap.parse_args()
     out = Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
@@ -105,7 +120,8 @@ def main():
     bert.eval()
     ids, mask = tokenize(tok, args.seq)
 
-    # Reference: float32 PyTorch, one sentence at a time (batch 1, like the asset).
+    # Reference: float32 PyTorch, one sentence at a time, so every row of
+    # every batch has its own reference.
     ref32 = Embedder(bert)
     with torch.no_grad():
         ref = np.stack([
@@ -130,7 +146,8 @@ def main():
     np.save(out / "attention_mask.npy", add16.numpy())
 
     model = FloatMaskEmbedder(bert.to(torch.float16)).eval()
-    sample = (torch.from_numpy(ids[:1]), add16[:1])
+    first = rows(0, args.batch, len(SENTENCES))
+    sample = (torch.from_numpy(ids[first]), add16[first])
 
     t0 = time.perf_counter()
     conv = coreai_torch.TorchConverter()
@@ -142,7 +159,7 @@ def main():
         output_names=["embedding"],
     )
     program = conv.to_coreai()
-    asset_path = out / f"bge_base_fp16_s{args.seq}.aimodel"
+    asset_path = out / f"{asset_stem(args.batch, args.seq)}.aimodel"
     program.save_asset(asset_path)
     print(f"export_s {time.perf_counter() - t0:.1f}")
     size = sum(f.stat().st_size for f in asset_path.rglob("*") if f.is_file())

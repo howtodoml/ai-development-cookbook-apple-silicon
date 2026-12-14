@@ -42,7 +42,7 @@ def main():
         raise SystemExit("No powermetrics samples found.")
 
     starts = {}
-    print(f"{'prefer':<14}{'n':>4}" + "".join(f"{k:>16}" for k in FIELDS))
+    print(f"{'prefer':<28}{'n':>4}" + "".join(f"{k:>16}" for k in FIELDS))
     for kind, stamp, prefer in WINDOW.findall(run_text):
         t = datetime.fromisoformat(stamp)
         if kind == "start":
@@ -57,7 +57,7 @@ def main():
         for key in FIELDS:
             vals = [r[key] for r in inside if r[key] is not None]
             cells.append(f"{mean(vals):>16.1f}" if vals else f"{'-':>16}")
-        print(f"{prefer:<14}{len(inside):>4}" + "".join(cells))
+        print(f"{prefer:<28}{len(inside):>4}" + "".join(cells))
 
 
 if __name__ == "__main__":
