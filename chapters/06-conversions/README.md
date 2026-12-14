@@ -16,6 +16,8 @@ Each converter gets its own Python environment. They pin different versions of t
 | Core AI, by hand | `~/.venvs/coreai` | coreai-torch 0.4.4, coreai-core 1.0.0, coreai-opt 0.5.0, torch 2.13.0, Python 3.12 |
 | Core AI, Apple's recipes | `~/src/coreai-models` (commit 505a54a), its own uv venv | coreai-core 1.0.0b3, torch 2.9.0, Python 3.11 |
 
+Activate the matching environment before each recipe, for example `source ~/.venvs/mlx/bin/activate` for the MLX commands. Otherwise `python` may be the system or Homebrew Python, and you'll get `No module named mlx_lm`.
+
 Setup notes:
 
 - The Homebrew llama.cpp has `llama-quantize` but not `convert_hf_to_gguf.py`. The converter comes from the source repo.
@@ -80,7 +82,14 @@ The first `swift run` builds the package (52 s here). After that, call `.build/r
 
 ## Speed
 
-Same machine, a 512-token prompt, 128 generated tokens and 5 trials each. MLX used `mlx_lm benchmark`, llama.cpp used `llama-bench` and Core AI used `llm-benchmark`.
+Same machine, a 512-token prompt, 128 generated tokens and 5 trials each. MLX used `mlx_lm benchmark`, llama.cpp used `llama-bench` and Core AI used `llm-benchmark` (its command is in Recipe 3):
+
+```
+python -m mlx_lm benchmark --model qwen05_mlx_q4 -p 512 -g 128 -n 5
+llama-bench -m qwen05_q4_k_m.gguf -p 512 -n 128 -r 5
+```
+
+For the 16-bit rows, point the same commands at `qwen05_f16.gguf` and at a 16-bit MLX copy of the model.
 
 | Engine and format | Weights on disk | Prefill tok/s | Decode tok/s | ms per token |
 |---|---:|---:|---:|---:|
