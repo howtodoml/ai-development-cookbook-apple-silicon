@@ -6,7 +6,7 @@ This book is for developers who own an M-series Mac and want to do real AI work 
 
 You should be comfortable in the terminal and able to read Python. You don't need to know MLX, Metal or Core AI yet. Chapter 01 covers the background the later chapters rely on.
 
-Every recipe follows the same shape. It explains the idea, gives you something to run, shows the numbers from a real machine, and then explains what those numbers tell you. When a result is surprising, the recipe says so and explains why.
+Every recipe follows the same shape. It explains the idea, gives you something to run, shows the numbers from a real machine, and then explains what those numbers tell you. When a result is surprising, the recipe says so and explains why. Chapter 07 is the exception: it's about planning, so its sizing figures are calculated, and it says so.
 
 ## Disclaimer
 

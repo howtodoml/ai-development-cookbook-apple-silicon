@@ -19,10 +19,8 @@ The recipes were tested on a base M5 MacBook Pro with 32 GB of memory. A 16 GB M
 | [04 MLX vs PyTorch MPS](chapters/04-mlx-vs-pytorch-mps/) | Run the same model both ways and find where the time goes |
 | [05 Model formats](chapters/05-model-formats/) | Read safetensors, MLX 4-bit and GGUF files byte by byte |
 | [06 Conversions](chapters/06-conversions/) | Convert one model to MLX 4-bit, GGUF and Core AI, and compare them |
-| [07 Choosing where a model runs](chapters/07-choosing-where-a-model-runs/) | Decide between on-device and cloud for a real workload |
+| [07 Choosing where a model runs](chapters/07-choosing-where-a-model-runs/) | Decide where a workload runs, and size the hardware for it |
 | [Glossary](appendix/glossary.md) | Terms used across the book |
-
-Chapters that haven't been written yet say so on their page.
 
 ## Large files
 
