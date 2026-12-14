@@ -246,7 +246,7 @@ The Neural Engine stayed the most efficient at every shape. It drew 5.5 to 7.7 W
 
 Core AI's Neural Engine preference still wasn't honoured. ANE power was 0 mW in every Core AI window, at every shape.
 
-The test sentences are short, so at 512 tokens most of each row is padding. A fixed-shape model computes every position anyway, so the timing should carry over to real 512-token text. The embeddings haven't been checked on such text.
+The test sentences are short, so at 512 tokens most of each row is padding. [Real text at 512 tokens](#real-text-at-512-tokens), below, fills every position.
 
 ### Where the GPU overtakes
 
@@ -281,6 +281,25 @@ By batch, it sits between 2 and 4. A batch of 2 gave the Neural Engine its best 
 
 The Neural Engine used 2.3x to 3.7x less energy per embedding than the GPU at every shape in this session.
 
+### Real text at 512 tokens
+
+The test sentences fill only a few of the 512 positions. With `--long`, `export_embedder.py` fills every position with real text. Each of the four rows is the prose of one chapter of this book (01, 02, 03 and 05), with headings, lists, tables and code removed, cut at 512 tokens:
+
+```
+python export_embedder.py --out ~/ne_b1_s512_long --seq 512 --long
+```
+
+Session 6 timed the padded folder and the long one at [1, 512], under the same four settings as session 4. All four long rows held 512 real tokens. The plans matched the padded ones: 297 operations on the Neural Engine and 7 on the CPU under Core ML `CPU_AND_NE`, and nothing on the Neural Engine under either Core AI preference. Power wasn't logged, so this session has no energy figures.
+
+| Setting | Padded, per call | Real text, per call | Change |
+|---|---:|---:|---:|
+| Core ML `CPU_AND_NE` | 17.235 ms | 17.236 ms | 0.0% |
+| Core ML `CPU_AND_GPU` | 8.083 ms | 8.271 ms | +2.3% |
+| Core AI, prefer gpu | 8.061 ms | 7.966 ms | -1.2% |
+| Core AI, prefer neural_engine | 7.874 ms | 7.876 ms | 0.0% |
+
+Real text didn't change the Neural Engine's time. The GPU paths moved by 2.3% or less, in both directions. Each row was checked against a float32 reference of the same text. Cosine was 0.99999 or better in every run, and 1.00000 in all four real-text runs.
+
 ## What the numbers show
 
 When Core ML used the Neural Engine, the embedding was 1.29x faster than Core AI on the GPU. It drew 6.6 W against 15.1 W, and it used 2.9x less energy per embedding. The answer didn't change: cosine against the float32 reference was 0.99999.
@@ -310,7 +329,6 @@ A few things to keep in mind when you read these numbers:
 
 ## Still to do
 
-- Check embeddings at 512 tokens on text that fills the sequence, not padding.
 - Why the Neural Engine's rate drops between a batch of 2 and a batch of 4, and its time per call jumps between 224 and 256 tokens.
 - Run the same recipes on the M1 Pro.
 

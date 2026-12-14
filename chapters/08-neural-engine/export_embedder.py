@@ -5,10 +5,13 @@ Core AI's specializer reports for every operation, and a reference
 embedding from the original float32 PyTorch model.
 
 Usage:
-    python export_embedder.py --out <folder> [--seq 128] [--batch 1]
+    python export_embedder.py --out <folder> [--seq 128] [--batch 1] [--long]
 
 A batch is filled by cycling through the test sentences, so with four
 sentences a batch of 8 holds each one twice.
+
+With --long, the four rows are the prose of four chapters of this book
+instead, cut at --seq tokens, so every position holds real text.
 """
 
 import os
@@ -20,6 +23,7 @@ os.environ.setdefault("USE_OS_COREAI", "1")
 import argparse
 import asyncio
 import json
+import re
 import time
 from pathlib import Path
 
@@ -38,6 +42,26 @@ SENTENCES = [
     "A fixed input shape helps the Neural Engine.",
     "The cat sat on the mat.",
 ]
+LONG_CHAPTERS = ["01-concepts", "02-memory-bandwidth-and-speed",
+                 "03-mlx-and-fine-tuning", "05-model-formats"]
+
+
+def chapter_prose(name):
+    """A chapter README's plain paragraphs, without headings, lists,
+    tables or code, and with link and emphasis markup removed."""
+    path = Path(__file__).resolve().parent.parent / name / "README.md"
+    keep, fenced = [], False
+    for line in path.read_text().splitlines():
+        if line.startswith("```"):
+            fenced = not fenced
+            continue
+        if fenced or not line.strip():
+            continue
+        if re.match(r"\s*([#|>*<!-]|\d+\. )", line):
+            continue
+        line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)
+        keep.append(line.replace("**", "").replace("`", "").strip())
+    return " ".join(keep)
 
 
 class Embedder(torch.nn.Module):
@@ -84,8 +108,8 @@ def additive(mask, dtype):
     return (1.0 - m) * -10000.0
 
 
-def tokenize(tok, seq):
-    enc = tok(SENTENCES, padding="max_length", truncation=True,
+def tokenize(tok, texts, seq):
+    enc = tok(texts, padding="max_length", truncation=True,
               max_length=seq, return_tensors="np")
     return (enc["input_ids"].astype(np.int32),
             enc["attention_mask"].astype(np.int32))
@@ -107,6 +131,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--seq", type=int, default=128)
     ap.add_argument("--batch", type=int, default=1)
+    ap.add_argument("--long", action="store_true",
+                    help="use four chapters of prose instead of the short sentences")
     args = ap.parse_args()
     out = Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
@@ -118,7 +144,9 @@ def main():
     tok = AutoTokenizer.from_pretrained(MODEL_ID)
     bert = AutoModel.from_pretrained(MODEL_ID, attn_implementation="eager")
     bert.eval()
-    ids, mask = tokenize(tok, args.seq)
+    texts = [chapter_prose(c) for c in LONG_CHAPTERS] if args.long else SENTENCES
+    ids, mask = tokenize(tok, texts, args.seq)
+    print("real tokens per row:", mask.sum(1).tolist(), "of", args.seq)
 
     # Reference: float32 PyTorch, one sentence at a time, so every row of
     # every batch has its own reference.
@@ -127,7 +155,7 @@ def main():
         ref = np.stack([
             ref32(torch.from_numpy(ids[i:i + 1]),
                   torch.from_numpy(mask[i:i + 1]))[0].numpy()
-            for i in range(len(SENTENCES))
+            for i in range(len(texts))
         ])
     np.save(out / "reference_fp32.npy", ref)
     np.save(out / "input_ids.npy", ids)
@@ -138,7 +166,7 @@ def main():
     with torch.no_grad():
         alt = np.stack([
             fm32(torch.from_numpy(ids[i:i + 1]), add32[i:i + 1])[0].numpy()
-            for i in range(len(SENTENCES))
+            for i in range(len(texts))
         ])
     print(f"float-mask path max abs diff vs reference: {np.abs(alt - ref).max():.2e}")
 
@@ -146,7 +174,7 @@ def main():
     np.save(out / "attention_mask.npy", add16.numpy())
 
     model = FloatMaskEmbedder(bert.to(torch.float16)).eval()
-    first = rows(0, args.batch, len(SENTENCES))
+    first = rows(0, args.batch, len(texts))
     sample = (torch.from_numpy(ids[first]), add16[first])
 
     t0 = time.perf_counter()
