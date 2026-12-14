@@ -44,6 +44,8 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 
 **Lazy evaluation.** MLX records operations in a graph and computes them only when a result is needed, such as at `mx.eval`.
 
+**Linear attention.** An attention layer that keeps a small fixed-size state instead of a KV cache that grows with every token. Hybrid models such as Qwen3.5 mix it with full attention. See [Chapter 05](../chapters/05-model-formats/#reading-the-architecture-qwen35-9b).
+
 **Logits.** The raw scores a model gives every token in its vocabulary before picking the next one.
 
 **LoRA.** Low-rank adaptation. The base weights stay frozen and a small update B × A of rank r is trained for chosen layers.

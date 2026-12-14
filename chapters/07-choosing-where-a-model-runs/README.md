@@ -2,7 +2,7 @@
 
 The earlier chapters measured what one Mac can do. This one steps back. You have a task you want a model to do. Should the model run on the user's device, on a Mac in your own building, on Apple's servers, or in someone else's cloud?
 
-There's rarely one right answer for every request. So this chapter gives you a set of questions, a way to turn the answers into a choice, two sizing recipes, and a pattern for combining several places behind a router.
+There's rarely one right answer for every request. So this chapter gives you a set of questions, a way to turn the answers into a choice, two sizing recipes, a checklist for any new model, and a pattern for combining several places behind a router.
 
 The sizing figures here are calculated, not measured. They use the method from [Chapter 02](../02-memory-bandwidth-and-speed/), which measured decode at 75% to 83% of its bandwidth ceiling on the M5. Measure on the real hardware, with real prompts, before you promise anyone a number.
 
@@ -200,6 +200,66 @@ When plain conversion isn't enough:
 
 - If Core AI lacks an operation, or runs one slowly, you can write a custom Metal kernel and bundle it in the asset.
 - On iPhone and iPad, a model may need re-authoring for power efficiency. Apple's SAM3 example split one model into three separate functions and changed the tensor layout.
+
+## Recipe 3: can a new model run on my Mac?
+
+You've found a model on Hugging Face. Before you plan around it, check five things, in this order:
+
+1. Architecture support. Does your runtime have code for this model's architecture? A ready-made MLX or GGUF copy is a good sign, but the real test is the `model_type` in `config.json`.
+2. Licence. Some open models restrict commercial use.
+3. Memory fit. Weights plus the KV cache for your context, against what the GPU may use.
+4. Speed. Bandwidth divided by the bytes read per token.
+5. Quality on your own data. Running isn't the same as being good at your task.
+
+[`can_it_run.py`](can_it_run.py) does the first four. It reads the config and the model card from Hugging Face, asks mlx-lm whether it can build the model, and does the sums from Recipe 1 at 4, 8 and 16 bits. It only counts the layers that keep a KV cache, so hybrid models come out right.
+
+```
+python can_it_run.py Qwen/Qwen3-32B --bandwidth 153
+python can_it_run.py Qwen/Qwen3.5-9B --bandwidth 153
+```
+
+`--context` sets the tokens per user (default 8,192), `--users` sets how many share the machine, and `--bandwidth` is your chip's GB/s. For the support check it calls `_get_classes`, the internal helper mlx-lm 0.32.2 uses when it loads a model, so it may need a change in a later version.
+
+On the M5 test machine:
+
+```
+Model:         Qwen/Qwen3-32B
+model_type:    qwen3
+1. MLX support: yes (mlx_lm.models.qwen3)
+2. Licence:     apache-2.0
+3. Fit:         64 of 64 layers keep a KV cache, 262,144 bytes per token
+               cache for 1 x 8,192 tokens: 2.15 GB
+               parameters: 32.76B
+               GPU budget on this Mac: 26.8 GB
+    4-bit: weights   18.4 GB, with cache   20.6 GB, decode ceiling   7.4 tok/s per user  fits
+    8-bit: weights   34.8 GB, with cache   37.0 GB, decode ceiling   4.1 tok/s per user  doesn't fit
+   16-bit: weights   65.5 GB, with cache   67.7 GB, decode ceiling   2.3 tok/s per user  doesn't fit
+4. Quality:     run it on your own examples before you rely on it.
+```
+
+```
+Model:         Qwen/Qwen3.5-9B
+model_type:    qwen3_5
+1. MLX support: yes (mlx_lm.models.qwen3_5)
+2. Licence:     apache-2.0
+3. Fit:         8 of 32 layers keep a KV cache, 32,768 bytes per token
+               cache for 1 x 8,192 tokens: 0.27 GB
+               parameters: 9.65B
+               GPU budget on this Mac: 26.8 GB
+    4-bit: weights    5.4 GB, with cache    5.7 GB, decode ceiling  26.9 tok/s per user  fits
+    8-bit: weights   10.3 GB, with cache   10.5 GB, decode ceiling  14.5 tok/s per user  fits
+   16-bit: weights   19.3 GB, with cache   19.6 GB, decode ceiling   7.8 tok/s per user  fits
+4. Quality:     run it on your own examples before you rely on it.
+```
+
+What the two runs show:
+
+- Qwen3-32B fits a 32 GB Mac only at 4-bit, with about 6 GB to spare. That matches the "fits but tight" in [Chapter 02](../02-memory-bandwidth-and-speed/#what-fits). Its 7.4 tok/s ceiling is slow for chat on this machine. The same model was comfortable on the larger Mac Studio in Recipe 1.
+- Qwen3.5-9B's cache is an eighth of Qwen3-32B's per token. Only 8 of its 32 layers keep a KV cache. The other 24 use linear attention, which keeps a small fixed-size state that the script doesn't count. [Chapter 05](../05-model-formats/#reading-the-architecture-qwen35-9b) reads this layout from the file.
+- Its 16-bit weights, 19.3 GB, match the 19.306 GB Chapter 05 summed from the file headers.
+- The parameter count is the whole repository. Qwen3.5-9B's config keeps the language model's settings under `text_config`, because the model has other parts too. If you only use the text part, the real weights are a little smaller.
+
+A "yes" for support means mlx-lm has code for that `model_type`. It doesn't promise that every part of the model is used, or that the output is right. Step 5 is still yours: run it on a few dozen of your own examples, at the precision you plan to ship.
 
 ## When a runtime doesn't support the model yet
 
