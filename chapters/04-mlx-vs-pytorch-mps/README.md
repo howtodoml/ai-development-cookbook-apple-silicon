@@ -20,7 +20,7 @@ Neither one uses the Neural Engine. Only Core ML and Core AI reach it.
 
 On an NVIDIA machine, PyTorch talks to CUDA, and the GPU has its own memory. Data is copied over PCIe between CPU and GPU memory, and the model has to fit in the GPU's memory.
 
-On a Mac there's one memory pool. Nothing is copied, and a model can use most of the machine's RAM. The trade-off is bandwidth. An H100 has about 3.35 TB/s. The base M5 has 153 GB/s, and the M3 Ultra about 819 GB/s.
+On a Mac there's one memory pool. Nothing is copied, and a model can use most of the machine's RAM. The trade-off is bandwidth. An H100 has about 3.35 TB/s. The base M5 has 153 GB/s, and the M5 Ultra in the current Mac Studio about 1.2 TB/s.
 
 CUDA's ecosystem is far larger, with custom kernels, FlashAttention, vLLM, DeepSpeed and multi-GPU training. MLX has `mx.fast.metal_kernel` for custom kernels and its own distributed support, but a much smaller library of ready-made pieces.
 
@@ -39,7 +39,7 @@ The model code and the weights carry across. A Hugging Face model trained in PyT
 - The same prompt token IDs, from one Hugging Face tokenizer. The prompt is one short paragraph repeated and cut to length.
 - Prompts of 32 and 1,024 tokens.
 - Greedy decoding, exactly 256 new tokens, and one `.item()` per step in both, as a real chat loop needs to detokenize and stop.
-- One warm-up, then three runs at each length. The table shows the median.
+- One warm-up at 32 tokens, then three runs at each length. The table shows the median.
 
 ```
 source ~/.venvs/mlx/bin/activate

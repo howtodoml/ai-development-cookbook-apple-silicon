@@ -18,7 +18,7 @@ source ~/.venvs/mlx/bin/activate
 
 MLX is Apple's open-source array framework for Apple Silicon. Its Python API looks like NumPy, and its neural-network layer looks like PyTorch. There are also Swift, C++ and C APIs.
 
-It runs on the CPU and on the GPU through Metal. It doesn't use the Neural Engine. For that you need Core ML.
+It runs on the CPU and on the GPU through Metal. It doesn't use the Neural Engine. For that you need Core ML or Core AI.
 
 ## Unified memory, in MLX terms
 
@@ -178,7 +178,7 @@ The original QLoRA paper (Dettmers and others, 2023) used NF4 quantization, doub
 
 In MLX there's no separate switch. Run `mlx_lm lora` on a quantized model and you get QLoRA, with MLX's own group quantization instead of NF4.
 
-QLoRA cuts the base weights' memory to about a quarter. It's a little slower, and quality is usually close to 16-bit LoRA.
+QLoRA cuts the base weights' memory to about a quarter. It can be a little slower, though [Recipe 6](#recipe-6-lora-or-qlora-on-a-32-gb-mac) found no difference at 8B. Quality is usually close to 16-bit LoRA.
 
 ### Other fine-tuning methods
 

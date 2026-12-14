@@ -4,7 +4,7 @@ The earlier chapters measured what one Mac can do. This one steps back. You have
 
 There's rarely one right answer for every request. So this chapter gives you a set of questions, a way to turn the answers into a choice, two sizing recipes, a checklist for any new model, and a pattern for combining several places behind a router.
 
-The sizing figures here are calculated, not measured. They use the method from [Chapter 02](../02-memory-bandwidth-and-speed/), which measured decode at 75% to 83% of its bandwidth ceiling on the M5. Measure on the real hardware, with real prompts, before you promise anyone a number.
+The sizing figures here are calculated, not measured. They use the method from [Chapter 02](../02-memory-bandwidth-and-speed/), which measured decode at 76% to 83% of its bandwidth ceiling on the M5. Measure on the real hardware, with real prompts, before you promise anyone a number.
 
 ## The places a model can run
 
@@ -149,7 +149,7 @@ With ten users, the server can batch them. `mlx_lm server` decodes up to 32 batc
 1,200 GB/s ÷ (34.8 + 21.5) GB ≈ 21 tokens per second per user, about 213 in total
 ```
 
-These are ceilings. Chapter 02 measured 75% to 83% of the ceiling on one stream, and batching adds overhead of its own. Expect less.
+These are ceilings. Chapter 02 measured 76% to 83% of the ceiling on one stream, and batching adds overhead of its own. Expect less.
 
 Two levers if it doesn't fit or isn't fast enough:
 

@@ -16,11 +16,11 @@ That's why a Mac can run models that a gaming GPU can't hold. A 24 GB graphics c
 
 ### What each unit is for
 
-The **CPU** handles control flow, tokenization, and small or irregular work.
+The CPU handles control flow, tokenization, and small or irregular work.
 
-The **GPU** does the big matrix work, programmed through **Metal**. MLX, llama.cpp and PyTorch's **MPS** backend all run here. Most local LLM inference happens on the GPU.
+The GPU does the big matrix work, programmed through **Metal**. MLX, llama.cpp and PyTorch's **MPS** backend all run here. Most local LLM inference happens on the GPU.
 
-The **Neural Engine** is fixed-function and very power-efficient. You reach it only through Core ML and Apple's own frameworks, and MLX doesn't use it. It suits vision, speech, embeddings and small models.
+The **Neural Engine** is fixed-function and very power-efficient. You reach it only through Core ML or Core AI, and MLX doesn't use it. It suits vision, speech, embeddings and small models.
 
 On the M5, each GPU core also has a Neural Accelerator for matrix multiplication. MLX reaches them through the Metal 4 tensor APIs. They speed up the compute-heavy parts of inference, which you'll meet below as prefill.
 
@@ -60,7 +60,7 @@ Llama 3.1 8B has 32 layers, 8 KV heads and a head dimension of 128. At 16 bits t
 
 ### How much of it the GPU can use
 
-macOS doesn't let the GPU wire all of RAM. MLX reports the limit as `max_recommended_working_set_size`. On a 32 GB M5 running macOS 27.2 it's 24.96 GiB, or 78% of RAM. You can raise it with `sysctl iogpu.wired_limit_mb`. The default changes between macOS versions, so measure it on each machine. Chapter 02 shows how.
+macOS doesn't let the GPU wire all of RAM. MLX reports the limit as `max_recommended_working_set_size`. On a 32 GB M5 running macOS 27.2.1 it's 24.96 GiB, or 78% of RAM. You can raise it with `sysctl iogpu.wired_limit_mb`. The default changes between macOS versions, so measure it on each machine. Chapter 02 shows how.
 
 ## How a language model is put together
 
@@ -70,7 +70,7 @@ Text first goes through a **tokenizer**, which turns it into token IDs. Each ID 
 
 The vectors then pass through a stack of identical **layers**. Each layer has two parts.
 
-**Attention** lets each token look at the tokens before it. It projects each token into a query, a key and a value, using the `q_proj`, `k_proj` and `v_proj` matrices. It compares the query with earlier keys, mixes the matching values, and projects the result back with `o_proj`. Attention is split into several **heads**, each with its own slice of the vector. Many models give fewer heads to keys and values than to queries. This is called grouped-query attention, and it's why "KV heads" appear in the KV cache formula.
+**Attention** lets each token look at the tokens before it. It projects each token into a query, a key and a value, using the `q_proj`, `k_proj` and `v_proj` matrices. It compares the query with earlier keys, mixes the matching values, and projects the result back with `o_proj`. Attention is split into several heads, each with its own slice of the vector. Many models give fewer heads to keys and values than to queries. This is called grouped-query attention, and it's why "KV heads" appear in the KV cache formula.
 
 The **MLP** (also called the feed-forward block) works on each token on its own. It widens the vector with `gate_proj` and `up_proj`, applies a nonlinearity, and narrows it again with `down_proj`. In GGUF files the same matrices are called `ffn_gate`, `ffn_up` and `ffn_down`.
 
@@ -96,7 +96,7 @@ Almost all the weights sit in seven matrices per layer (the four attention proje
 
 **Quantization** stores weights in fewer bits. Fewer bytes per token means faster decode and a smaller download, at some cost in quality.
 
-MLX uses **group-wise** quantization. It splits each row of a weight matrix into groups, 64 weights by default. Each group stores a 16-bit scale and a 16-bit bias, and each weight is stored as a small integer code. To read a weight back, MLX multiplies its code by the scale and adds the bias.
+MLX uses group-wise quantization. It splits each row of a weight matrix into groups, 64 weights by default. Each group stores a 16-bit scale and a 16-bit bias, and each weight is stored as a small integer code. To read a weight back, MLX multiplies its code by the scale and adds the bias.
 
 The scale and bias add 32 bits per group. At a group size of 64 that's half a bit per weight, so:
 

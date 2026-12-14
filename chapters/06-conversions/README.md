@@ -23,7 +23,7 @@ Setup notes:
 - The Homebrew llama.cpp has `llama-quantize` but not `convert_hf_to_gguf.py`. The converter comes from the source repo.
 - A venv made by uv has no pip, so `python -m pip show` fails silently. Use `uv pip show --python <venv>/bin/python` instead.
 - uv installed torch 2.15.0 next to coreai-torch at first, and coreai-torch warned it's only validated up to 2.13.0. Pinning `torch==2.13.0` in that venv cleared the warning.
-- The coreai-models venv prints "Skipping import of cpp extensions due to incompatible torch version... found 2.9.0". Exports still worked. I don't yet know whether those extensions change speed or output.
+- The coreai-models venv prints "Skipping import of cpp extensions due to incompatible torch version... found 2.9.0". Exports still worked. Whether those extensions change speed or output isn't known yet.
 
 ## Recipe 1: MLX 4-bit
 
@@ -110,7 +110,7 @@ MLX and Core AI read almost exactly the same bytes, yet Core AI takes about 0.76
 A few things to keep in mind when you read these numbers:
 
 - Core AI's prefill was noisy, from 10,568 to 14,446 tok/s across trials. Quote the average with its range.
-- MLX 4-bit prefills faster than MLX bf16 (14,250 against 10,280 tok/s). I measured it but haven't worked out why.
+- MLX 4-bit prefills faster than MLX bf16 (14,250 against 10,280 tok/s). That's measured, but the reason hasn't been worked out.
 - `llama-bench` times decode from an empty context. `mlx_lm` times it after the 512-token prompt. That handicap falls on MLX.
 - Core AI took 2.84 s to prepare the asset and 2.11 s to warm up before its first token.
 
@@ -168,7 +168,7 @@ Three more MLX runs on the same 50-token prompt:
 
 The trailing-space fix from Chapter 03 wasn't the cause: the old fuse still gives prose with the fixed prompt.
 
-My first guess was that the fine-tuned weights snap back onto the base's 4-bit grid. The base was itself 4-bit, so a small change added to grid values might round straight back. [`snapback.py`](snapback.py) tests this by unpacking every 4-bit code and comparing it with the base's:
+The first guess was that the fine-tuned weights snap back onto the base's 4-bit grid. The base was itself 4-bit, so a small change added to grid values might round straight back. [`snapback.py`](snapback.py) tests this by unpacking every 4-bit code and comparing it with the base's:
 
 ```
 python snapback.py <fused> <requantized_g64> <requantized_g32>

@@ -52,13 +52,13 @@ On the M5:
 
 That's the most decode can do, however fast the GPU cores are.
 
-The same sum for an 8B model (4.5 GB at 4-bit) on the two test machines:
+The same sum for Qwen3-8B on the two test machines:
 
 | | M1 Pro | M5 |
 |---|---:|---:|
 | Memory | 16 GB | 32 GB |
 | Bandwidth | 200 GB/s | 153 GB/s |
-| Decode ceiling, 8B at 4-bit | about 44 tok/s | about 34 tok/s |
+| Decode ceiling, Qwen3-8B at 4-bit | about 43 tok/s | about 33 tok/s |
 
 The older M1 Pro should decode faster, because it has more bandwidth. The M5 should prefill faster, because of its GPU Neural Accelerators.
 
@@ -91,7 +91,7 @@ Decode came close to the ceiling. The short run reached 27.5 tok/s, about 83% of
 
 Prefill ran about 37 times faster than decode in the long run: 912.6 against 24.8 tok/s. That's compute-bound against bandwidth-bound, side by side in one run.
 
-Decode slowed by about 10% after the long prompt, from 27.5 to 24.8 tok/s. Every new token also reads the whole KV cache. Qwen3-8B has 36 layers, 8 KV heads and a head dimension of 128, so its cache is 2 × 36 × 8 × 128 × 2 = 147,456 bytes (144 KiB) per token. Across about 2,546 tokens that's about 0.38 GB. At 24.8 tok/s, the effective bandwidth was about 114 GB/s, or 75% of the ceiling.
+Decode slowed by about 10% after the long prompt, from 27.5 to 24.8 tok/s. Every new token also reads the whole KV cache. Qwen3-8B has 36 layers, 8 KV heads and a head dimension of 128, so its cache is 2 × 36 × 8 × 128 × 2 = 147,456 bytes (144 KiB) per token. Across about 2,546 tokens that's about 0.38 GB. So each token read about 4.98 GB, not 4.6. At 24.8 tok/s that's about 123 GB/s of effective bandwidth, or 81% of the 153 GB/s. The extra bytes explain most of the slowdown: at the short run's 127 GB/s, 4.98 GB per token gives about 25.4 tok/s.
 
 Peak memory matches the sizing rule. The long run's 5.48 GB is about 4.6 GB of weights, plus 0.38 GB of KV cache, plus working memory. The short run's 4.72 GB is close to the weights alone, because its cache is tiny.
 
@@ -143,7 +143,7 @@ The trade suits a Mac. A MoE model needs a lot of memory but little bandwidth pe
 
 ## Recipe 5: make decode faster
 
-Decode reads every weight once per token, and the KV cache too. So there are three ways to speed it up. Read fewer bytes per token. Check several tokens in one read. Or make the KV cache smaller. This recipe tries all three on Qwen3-8B at 4-bit and measures each one against the plain model, on the M5, in one session.
+Decode reads every weight once per token, and the KV cache too. So there are three ways to speed it up. Read fewer bytes per token. Check several tokens in one read. Or make the KV cache smaller. This recipe tries all three on Qwen3-8B at 4-bit and measures each one against the plain model, on the M5, in one session. This session's plain run is the third measurement of Qwen3-8B at 4-bit in this chapter. Recipe 3 got 27.5 tok/s and Recipe 4 got 25.2, each in its own session. Compare settings only within one session.
 
 [`decode_speed.py`](decode_speed.py) runs one setting at a time. It decodes greedily, so two runs can be compared token for token. It prints decode speed, how many tokens came from a draft model, and peak memory, split into prefill and decode. `--save` keeps the tokens of a run, and `--reference` compares a later run with it. Run it from this folder:
 
