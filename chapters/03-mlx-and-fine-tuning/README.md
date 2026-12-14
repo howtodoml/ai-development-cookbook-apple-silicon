@@ -320,6 +320,8 @@ The first explanation was simple. At 4-bit each group has only 16 levels, and th
 
 So bit count alone doesn't decide it. The likely factor is group size: smaller groups give each weight a finer step, so a small change is less likely to be lost. That's still a hypothesis. [Chapter 06](../06-conversions/#scored-on-the-test-set) scores every variant on the 100 test examples. The separate adapter gets 44 exact matches, the group-32 copy 22, and both group-64 copies 0.
 
+An adapter trained against the 16-bit base held up better. Fused and quantized at group 64, it kept 24 of its 50 exact matches. [Chapter 06](../06-conversions/#trained-on-the-16-bit-base) has the run.
+
 What's safe to say now: fusing into a quantized base isn't free. Keep the adapter separate, fuse into 16-bit, or quantize with care, and always re-test after fusing.
 
 ## Recipe 4: fuse into 16-bit, then make an 8-bit copy
@@ -414,7 +416,7 @@ So, on a 32 GB Mac with short training examples:
 
 - Up to about 8B, LoRA fits, and its base is full quality.
 - At about 14B, LoRA doesn't fit. The 16-bit weights alone are about 28 GB. QLoRA's 4-bit weights are about 8 GB, which leaves plenty of room. That's an estimate, not a measurement.
-- If you'll serve the model at 4-bit anyway, QLoRA trains against the weights you'll ship. Recipe 3 shows why that matters.
+- If you'll serve the model at 4-bit, plan how the adapter gets there. On the 0.5B WikiSQL model, QLoRA's adapter scored 44 of 100 kept separate on its 4-bit base, and 0 once fused and re-quantized at group 64. LoRA's adapter, fused and quantized at group 64, kept 24 of its 50. [Chapter 06](../06-conversions/#trained-on-the-16-bit-base) has the scores.
 
 ## Distributed MLX
 
@@ -427,10 +429,6 @@ There are several communication backends:
 - MPI, and NCCL for CUDA machines.
 
 mlx-lm can run one large model across a cluster, and fine-tune across one. Apple's WWDC26 session "Explore distributed inference and training with MLX" builds a cluster of four M3 Ultras and walks through the hostfile, enabling RDMA and launching jobs.
-
-## Still to do
-
-- Whether a LoRA trained on the full-precision base, not the 4-bit one, survives group-64 quantization.
 
 ## Sources
 

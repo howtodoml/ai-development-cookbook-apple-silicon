@@ -224,10 +224,41 @@ Here's what the table shows:
 - Group or block size 32 kept about half of it: 22 in MLX and 19 in Core AI, against 44. The single prompt made it look fully kept. The copies that failed to stop ran on with extra `AND` conditions or a repeated `A:` line.
 - 44 out of 100 is the fine-tune's own ceiling, not a conversion loss. Its misses are wrong columns or an aggregate the reference doesn't have, such as `MIN Pick` for `Pick`.
 
-What holds now: at 8 or 16 bits the fine-tune survives in full. At about 4.5 to 5 bits, a group or block size of 32 keeps about half of it and a group size of 64 keeps none. Core AI's 4bit copy and MLX's group-64 copy have the same bits per weight, so bit count alone doesn't decide it. The likely reason is still that smaller groups give each weight a finer step, so a small change is less likely to be lost in rounding. That part remains a hypothesis.
+What holds now: at 8 or 16 bits the fine-tune survives in full. At about 4.5 to 5 bits, for the fine-tune trained on the 4-bit base, a group or block size of 32 keeps about half of it and a group size of 64 keeps none. Core AI's 4bit copy and MLX's group-64 copy have the same bits per weight, so bit count alone doesn't decide it. The likely reason is still that smaller groups give each weight a finer step, so a small change is less likely to be lost in rounding. That part remains a hypothesis.
+
+### Trained on the 16-bit base
+
+Every fine-tune above was trained against the 4-bit base. This one is the same adapter, with Chapter 03's settings, trained against `Qwen/Qwen2.5-0.5B-Instruct` in 16-bit. It's then fused into the 16-bit base, and the fused model is quantized:
+
+```
+python -m mlx_lm lora --model Qwen/Qwen2.5-0.5B-Instruct --train --data mlx-community/wikisql --iters 300 --num-layers 16 --batch-size 4 --learning-rate 1e-5 --steps-per-eval 100 --adapter-path adapters16
+python -m mlx_lm fuse --model Qwen/Qwen2.5-0.5B-Instruct --adapter-path adapters16 --save-path fused16
+python -m mlx_lm convert --hf-path fused16 --mlx-path fused16_q4g64 -q --q-bits 4 --q-group-size 64
+```
+
+The 8-bit and group-32 copies change only `--q-bits` or `--q-group-size`. The base is already 16-bit, so the fuse needs no `--dequantize`.
+
+Training had the same 2.933M trainable parameters. Validation loss went from 2.767 at the start to 1.227 at step 100, 1.145 at 200 and 1.112 at 300, against 2.939, 1.300, 1.216 and 1.179 on the 4-bit base. Test loss was 1.486 and perplexity 4.420, against 1.550 and 4.711.
+
+| Model | Bits per weight | Exact match | Stopped by itself | Same answer as the adapter |
+|---|---:|---:|---:|---:|
+| 16-bit base, no fine-tune | 16 | 0 | 26 | 0 |
+| Separate adapter | 16 + adapter | 50 | 100 | 100 |
+| `fused16` | 16 | 49 | 100 | 98 |
+| `fused16_q8` | 8.50 | 52 | 100 | 91 |
+| `fused16_q4g32` | 5.00 | 33 | 99 | 42 |
+| `fused16_q4g64` | 4.50 | 24 | 98 | 32 |
+
+- This adapter's ceiling is 50, against 44 for the one trained on the 4-bit base. That's one run of each on 100 examples, so it's a hint, not a measured gap.
+- Fusing into 16-bit kept it: 98 of 100 answers were identical, and one fewer matched.
+- The 8-bit copy scored 52. It gained 3 matches and lost 1.
+- Group 64 kept about half: 24 of 50. All 100 of its answers were SQL, and 98 stopped by themselves. Its misses were wrong columns, values or aggregates, not prose.
+- Group 32 kept 33, about two thirds.
+
+At the same 4.50 bits and the same group size of 64, the fine-tune trained on the 4-bit base kept none of its 44, and this one kept 24 of its 50. So group size isn't the whole story. How the fine-tune was trained matters too. Why it matters isn't known.
 
 Still to do:
 
-- Whether a LoRA trained on the full-precision base, not the 4-bit one, survives group-64 quantization.
+- Why the fine-tune trained on the 16-bit base survives group-64 quantization and the one trained on the 4-bit base doesn't.
 - What the coreai-models cpp extensions do, and whether the torch 2.9.0 warning matters.
 - A GGUF Q4_K_M of the fine-tune, for completeness.
