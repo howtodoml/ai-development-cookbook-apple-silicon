@@ -157,7 +157,7 @@ So the route works. Fine-tune in MLX, fuse into 16-bit, then export the folder t
 
 ## Why some 4-bit copies keep the fine-tune
 
-> **Status: partly answered.** The scores on the WikiSQL test set below replace the single-prompt results. Why group size matters is still a hypothesis.
+> **Status: answered.** The scores on the WikiSQL test set below replace the single-prompt results. [Why the base decides it](#why-the-base-decides-it) explains them.
 
 On the one Terrence Ross prompt, Core AI's 4-bit copy kept the fine-tune. The 4-bit fuse in MLX from [Chapter 03](../03-mlx-and-fine-tuning/) lost it. Both are about 4.5 bits per weight.
 
@@ -224,7 +224,7 @@ Here's what the table shows:
 - Group or block size 32 kept about half of it: 22 in MLX and 19 in Core AI, against 44. The single prompt made it look fully kept. The copies that failed to stop ran on with extra `AND` conditions or a repeated `A:` line.
 - 44 out of 100 is the fine-tune's own ceiling, not a conversion loss. Its misses are wrong columns or an aggregate the reference doesn't have, such as `MIN Pick` for `Pick`.
 
-What holds now: at 8 or 16 bits the fine-tune survives in full. At about 4.5 to 5 bits, for the fine-tune trained on the 4-bit base, a group or block size of 32 keeps about half of it and a group size of 64 keeps none. Core AI's 4bit copy and MLX's group-64 copy have the same bits per weight, so bit count alone doesn't decide it. The likely reason is still that smaller groups give each weight a finer step, so a small change is less likely to be lost in rounding. That part remains a hypothesis.
+What holds now: at 8 or 16 bits the fine-tune survives in full. At about 4.5 to 5 bits, for the fine-tune trained on the 4-bit base, a group or block size of 32 keeps about half of it and a group size of 64 keeps none. Core AI's 4bit copy and MLX's group-64 copy have the same bits per weight, so bit count alone doesn't decide it. The reason is in [Why the base decides it](#why-the-base-decides-it) below.
 
 ### Trained on the 16-bit base
 
@@ -255,7 +255,53 @@ Training had the same 2.933M trainable parameters. Validation loss went from 2.7
 - Group 64 kept about half: 24 of 50. All 100 of its answers were SQL, and 98 stopped by themselves. Its misses were wrong columns, values or aggregates, not prose.
 - Group 32 kept 33, about two thirds.
 
-At the same 4.50 bits and the same group size of 64, the fine-tune trained on the 4-bit base kept none of its 44, and this one kept 24 of its 50. So group size isn't the whole story. How the fine-tune was trained matters too. Why it matters isn't known.
+At the same 4.50 bits and the same group size of 64, the fine-tune trained on the 4-bit base kept none of its 44, and this one kept 24 of its 50. So group size isn't the whole story. The next section shows what is.
+
+### Why the base decides it
+
+The adapter trained on the 4-bit base can be fused into the 16-bit base too. Then that fused model is quantized at group 64:
+
+```
+python -m mlx_lm fuse --model Qwen/Qwen2.5-0.5B-Instruct --adapter-path adapters --save-path fused4on16
+python -m mlx_lm convert --hf-path fused4on16 --mlx-path fused4on16_q4g64 -q --q-bits 4 --q-group-size 64
+```
+
+| Adapter trained on the 4-bit base | Bits per weight | Exact match | Stopped by itself | Same answer as the adapter |
+|---|---:|---:|---:|---:|
+| Separate adapter, on the 16-bit base | 16 + adapter | 42 | 99 | 100 |
+| Fused into the 16-bit base | 16 | 41 | 99 | 92 |
+| That fuse re-quantized, group 64 | 4.50 | 33 | 100 | 50 |
+
+- The adapter works on a base it wasn't trained on. It scored 42 there, against 44 on its own base.
+- At group 64 it now keeps 33. Fused into the 4-bit base, it kept 0. Against the separate adapter it gained 3 matches and lost 12, and all 100 answers were SQL.
+
+So training didn't make one adapter tougher than the other. What differs is the weights the change is added to.
+
+[`kept.py`](kept.py) shows why. It rebuilds each adapted layer's change from the adapter. It takes that change out of the fused weight to get the base weight underneath. Then it measures how much of the change a quantized copy still carries:
+
+```
+python kept.py <adapter folder> <16-bit fused folder> <quantized folder> [<quantized folder> ...]
+```
+
+The figures are medians over the 112 adapted tensors, except the last column, which is over all of them together. A step is a group's quantization scale.
+
+| Fused into | Quantized copy | Change, in steps | Base off the grid, in steps | Change kept |
+|---|---|---:|---:|---:|
+| 4-bit base (`fused_fp16`) | group 64 | 0.111 | 0.112 | 18.5% |
+| 4-bit base (`fused_fp16`) | group 32 | 0.128 | 0.240 | 66.8% |
+| 16-bit base (`fused16`) | group 64 | 0.111 | 0.303 | 100.1% |
+| 16-bit base (`fused16`) | group 32 | 0.128 | 0.305 | 100.0% |
+| 16-bit base (`fused4on16`) | group 64 | 0.110 | 0.303 | 100.1% |
+
+"Change kept" projects the quantized copy's difference from the base onto the change. Rounding noise can push it a little over 100%.
+
+- Both changes are the same size: about a tenth of a step. Training on the 16-bit base didn't make it bigger.
+- A weight from the 4-bit base already sits on a 4-bit grid with group size 64. Add a tenth of a step, round to that grid again, and most weights go straight back to their old value. Re-quantizing finds a grid close to the old one but not the same. That's why 14% of the codes moved in the snapback test, and why about a fifth of the change still gets through. So the snapback guess was right. Comparing codes one for one just couldn't show it.
+- A weight from the 16-bit base can lie anywhere between grid points. That's what 0.30 steps off means: about what evenly spread values give. A tenth of a step pushes some of those weights over a rounding boundary and leaves the rest alone. Across a whole tensor, the change comes through in full on average.
+- Group 32 puts the 4-bit base on a different grid, about halfway to evenly spread. Two thirds of the change gets through, which fits 22 of 44.
+- The 16-bit-base copies still lose matches, 24 of 50 at group 64. That's ordinary rounding noise. `kept.py` also prints it: at group 64 it's about 8 times the change's own squared size. None of the change is lost.
+
+So a fine-tune trained against a quantized base shouldn't be quantized again at the same group size. Fuse it into the 16-bit original and quantize that, or keep it as a separate adapter.
 
 ### As GGUF
 
@@ -290,5 +336,4 @@ The first run scored 44 at F16 and 42 at Q4_K_M, and 28 of the F16 answers diffe
 
 Still to do:
 
-- Why the fine-tune trained on the 16-bit base survives group-64 quantization and the one trained on the 4-bit base doesn't.
 - What the coreai-models cpp extensions do, and whether the torch 2.9.0 warning matters.
