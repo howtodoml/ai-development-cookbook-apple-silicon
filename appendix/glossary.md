@@ -10,6 +10,8 @@ Terms used across the book, in alphabetical order.
 
 **Bits per weight.** The average storage per weight, including quantization scales and biases. MLX 4-bit at group size 64 is 4.5.
 
+**BM25.** A way to rank documents by the words they share with a question. Rare words count for more. See [Chapter 09](../chapters/09-worked-problems/#problem-ask-questions-about-a-private-folder).
+
 **Core AI.** Apple's framework, new in 2026, for running your own neural networks on the device. It takes PyTorch models through `torch.export` and saves them as `.aimodel` assets. See [Chapter 06](../chapters/06-conversions/) and [Chapter 07](../chapters/07-choosing-where-a-model-runs/#bringing-a-pytorch-model-into-core-ai).
 
 **Decode.** The phase that generates the answer one token at a time. Limited by memory bandwidth.
@@ -52,6 +54,8 @@ Terms used across the book, in alphabetical order.
 
 **LoRA.** Low-rank adaptation. The base weights stay frozen and a small update B × A of rank r is trained for chosen layers.
 
+**mAP.** Mean average precision, the usual accuracy score for object detectors. It combines finding the right objects with placing the boxes well. Higher is better, up to 100.
+
 **Memory bandwidth.** How many bytes per second the chip can read from memory. It sets the decode ceiling.
 
 **Metal.** Apple's GPU programming interface. MLX, llama.cpp and PyTorch MPS all run on it.
@@ -82,7 +86,7 @@ Terms used across the book, in alphabetical order.
 
 **Rank.** In LoRA, the inner size r of the update B × A. Usually 8 to 64, much smaller than the layer width.
 
-**Retrieval-augmented generation (RAG).** Looking up relevant documents and putting them in the prompt. The usual way to give a model facts that change.
+**Retrieval-augmented generation (RAG).** Looking up relevant documents and putting them in the prompt. The usual way to give a model facts that change. See [Chapter 09](../chapters/09-worked-problems/#problem-ask-questions-about-a-private-folder).
 
 **Router.** The part of a system that decides where each request runs: on the device, on a nearby server or in the cloud. See [Chapter 07](../chapters/07-choosing-where-a-model-runs/#putting-the-places-together-with-a-router).
 
