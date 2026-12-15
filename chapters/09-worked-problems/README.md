@@ -271,6 +271,8 @@ git -C ~/detect/YOLOX checkout 6ddff4824372906469a7fae2dc3206c7aa4bbaee
 source ~/.venvs/coreml/bin/activate
 ```
 
+Git may warn that two paths in YOLOX have collided. They're two Android demo files whose names differ only in capital letters, and nothing here uses them.
+
 Convert a model once, then run it on each unit:
 
 ```

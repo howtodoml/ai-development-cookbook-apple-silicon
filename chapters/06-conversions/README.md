@@ -87,14 +87,16 @@ Run it with `--dry-run` first to see the resolved settings. The export took abou
 
 The output is a folder with `metadata.json`, the tokenizer and an `.aimodel` bundle. The weights are in `main.mlirb`: 278,288,460 bytes, or 4.51 bits per weight. The macOS `4bit` preset is INT4 weight-only with a block size of 32. Its size is within 0.1% of the MLX file.
 
-To benchmark and run it, use the Swift tools in the same repo:
+To benchmark and run it, use the Swift tools in the same repo. Put any text you like in `prompt.txt`:
 
 ```
 swift run -c release llm-benchmark --model <out>/qwen05_coreai_q4 -p 512 -g 128 -n 5
+swift build -c release --product llm-runner
+printf 'The capital of France is' > prompt.txt
 .build/release/llm-runner --model <out>/qwen05_coreai_q4 --prompt-file prompt.txt --apply-chat-template false --sampling-strategy greedy --max-tokens 64
 ```
 
-The first `swift run` builds the package (52 s here). After that, call `.build/release/llm-runner` directly, or every run pays for a rebuild check.
+The first `swift run` builds the package (52 s here), but only the tool you named. That's why `llm-runner` gets its own build step. Once a tool is built, call it directly from `.build/release/`, or every run pays for a rebuild check.
 
 To check which unit a Core AI model actually runs on, see [Chapter 08](../08-neural-engine/).
 

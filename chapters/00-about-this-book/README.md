@@ -71,7 +71,7 @@ uv pip install --python ~/.venvs/gguf/bin/python -r requirements/gguf.txt
 
 You only need the one a chapter asks for. Most chapters use `mlx`. Chapter 06 adds `gguf` and `coreai`, Chapter 08 uses `coreai` and `coreml`, and Chapter 09 uses `mlx` and `coreml`. All four together download about 700 MB and take roughly 3 GB of disk.
 
-These steps were checked on the test machine in December 2026. A fresh clone and four new environments, built with an empty package cache, ran a small job from each chapter that has code. Two things weren't part of that check: a Mac without the tools above, and downloading the models, which were already there.
+These steps were checked on the test machine in December 2026. A fresh clone and four new environments, built with an empty package cache, ran a small job from each chapter that has code. A second fresh clone then ran two longer recipes, including their model downloads: the YOLOX-S detector in Chapter 09, and the Core AI export of Qwen2.5-0.5B in Chapter 06. Two things weren't checked: a Mac without the tools above, and downloading the other models, which were already there.
 
 Some of the packages print warnings, and these can be ignored: `FutureWarning` and `SyntaxWarning` lines from torch, transformers, torchao and coremltools, "Failed to import MPS module" from the Core AI export, and the note about setting `HF_TOKEN`.
 
