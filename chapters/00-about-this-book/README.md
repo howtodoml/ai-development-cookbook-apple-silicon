@@ -37,9 +37,26 @@ macOS 27.2.1 and Xcode 27.2.
 
 Each chapter gives the setup steps it needs.
 
+### Get the tools and the code
+
+| Tool | Needed for | How to get it |
+|---|---|---|
+| Git | Everything | `xcode-select --install`, or it comes with Xcode |
+| [uv](https://docs.astral.sh/uv/) | Everything. It makes the Python environments, and downloads a Python version if you don't have it. | `brew install uv` |
+| [Homebrew](https://brew.sh/) | The two `brew` commands in this table | See its site |
+| llama.cpp | Chapter 06 | `brew install llama.cpp` |
+| Xcode 27 | The Swift tools in Chapters 06 and 08 | The App Store |
+
+Then clone the book, and work from its top folder:
+
+```
+git clone https://github.com/howtodoml/ai-development-cookbook-apple-silicon.git
+cd ai-development-cookbook-apple-silicon
+```
+
 ### Set up the environments
 
-The tools need different versions of torch and transformers, so each group gets its own environment. The [`requirements`](../../requirements/) folder lists the packages for each one. With [uv](https://docs.astral.sh/uv/), from the top of this repository:
+The tools need different versions of torch and transformers, so each group gets its own environment. The [`requirements`](../../requirements/) folder lists the packages for each one. With uv, from the top of this repository:
 
 ```
 uv venv ~/.venvs/mlx --python 3.14
@@ -52,7 +69,11 @@ uv venv ~/.venvs/gguf --python 3.12
 uv pip install --python ~/.venvs/gguf/bin/python -r requirements/gguf.txt
 ```
 
-You only need the one a chapter asks for. Most chapters use `mlx`. Chapter 06 adds `gguf` and `coreai`, Chapter 08 uses `coreai` and `coreml`, and Chapter 09 uses `mlx` and `coreml`.
+You only need the one a chapter asks for. Most chapters use `mlx`. Chapter 06 adds `gguf` and `coreai`, Chapter 08 uses `coreai` and `coreml`, and Chapter 09 uses `mlx` and `coreml`. All four together download about 700 MB and take roughly 3 GB of disk.
+
+These steps were checked on the test machine in December 2026. A fresh clone and four new environments, built with an empty package cache, ran a small job from each chapter that has code. Two things weren't part of that check: a Mac without the tools above, and downloading the models, which were already there.
+
+Some of the packages print warnings, and these can be ignored: `FutureWarning` and `SyntaxWarning` lines from torch, transformers, torchao and coremltools, "Failed to import MPS module" from the Core AI export, and the note about setting `HF_TOKEN`.
 
 ### On an older Mac or an older macOS
 
@@ -65,7 +86,7 @@ Nothing here was run on an M1 to M4, or on a macOS before 27. This is what to ex
 
 ## How to run the code
 
-Each chapter folder holds its text in `README.md` and its scripts beside it. Clone the repository, `cd` into a chapter, and follow the commands in order.
+Each chapter folder holds its text in `README.md` and its scripts beside it. `cd` into a chapter, activate the environment it names, and follow the commands in order.
 
 Models, adapters and converted files are large, so they aren't in the repository. A recipe that needs one shows you how to download or build it first.
 

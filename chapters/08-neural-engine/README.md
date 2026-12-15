@@ -13,7 +13,7 @@ All numbers come from the M5 MacBook Pro described in [Chapter 00](../00-about-t
 | Core AI | `~/.venvs/coreai` | coreai-core 1.0.0, coreai-torch 0.4.4, torch 2.13.0, transformers 5.27.1, numpy 2.5.5, Python 3.12 |
 | Core ML | `~/.venvs/coreml`, made by uv | coremltools 9.0, torch 2.7.0, Python 3.12 |
 
-coremltools 9.0 is tested up to torch 2.7.0, so it gets its own environment. This installs the main packages. For the exact set used here, see [Chapter 00](../00-about-this-book/#set-up-the-environments).
+coremltools 9.0 is tested up to torch 2.7.0, so it gets its own environment. [Chapter 00](../00-about-this-book/#set-up-the-environments) installs the exact set of packages used here. If you did that, skip this. To install only the main packages instead:
 
 ```
 uv venv ~/.venvs/coreml --python 3.12
@@ -22,7 +22,7 @@ uv pip install --python ~/.venvs/coreml/bin/python coremltools==9.0 torch==2.7.0
 
 The model is [BAAI/bge-base-en-v1.5](https://huggingface.co/BAAI/bge-base-en-v1.5): a BERT-base encoder with 12 layers and a hidden size of 768. Its embedding is the first token's hidden state, L2-normalised. The scripts download it on first use.
 
-Power readings need `sudo powermetrics`, run in a second terminal.
+Power readings need `sudo powermetrics`, run in a second terminal. Recipe 5 needs Xcode 27 to build a small Swift program.
 
 The scripts in this folder:
 

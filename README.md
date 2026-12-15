@@ -24,6 +24,8 @@ The recipes were tested on a base M5 MacBook Pro with 32 GB of memory. Chapter 0
 | [09 Worked problems](chapters/09-worked-problems/) | Build and measure four real tasks, then pick a set-up for your own |
 | [Glossary](appendix/glossary.md) | Terms used across the book |
 
+To start, follow the setup in [Chapter 00](chapters/00-about-this-book/#get-the-tools-and-the-code). It covers the tools, the clone and the Python environments.
+
 ## Large files
 
 Model weights, adapters and converted models are never stored in this repository. Each recipe shows how to download or build them yourself.

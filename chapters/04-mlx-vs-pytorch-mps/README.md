@@ -65,7 +65,7 @@ The results from this run are in [`results_torch.json`](results_torch.json) and 
 | Peak active memory | | 1.75 GB | |
 | Load time | 0.76 s | 0.38 s | |
 
-Two earlier runs, with a different paragraph as the prompt, also gave decode ratios of 1.34x to 1.35x. A later run with the current script gave decode speeds within 2% of the table.
+Two earlier runs, with a different paragraph as the prompt, also gave decode ratios of 1.34x to 1.35x. A later run with the current script gave decode speeds within 2% of the table. Another, from newly built environments, was 4% to 6% slower in both frameworks, with ratios of 1.35x and 1.37x. The speeds move from day to day more than the ratio does.
 
 ## Decode: the gap is overhead, not bandwidth
 

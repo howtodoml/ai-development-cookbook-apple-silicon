@@ -20,6 +20,18 @@ Activate the matching environment before each recipe, for example `source ~/.ven
 
 The exact package versions are in the [`requirements`](../../requirements/) folder. [Chapter 00](../00-about-this-book/#set-up-the-environments) shows how to install them. Apple's coreai-models repository manages its own environment.
 
+Two tools come from source. Get them at the commits used here:
+
+```
+mkdir -p ~/src
+git clone https://github.com/ggml-org/llama.cpp.git ~/src/llama.cpp
+git -C ~/src/llama.cpp checkout e0c4891
+git clone https://github.com/apple/coreai-models.git ~/src/coreai-models
+git -C ~/src/coreai-models checkout 505a54a
+```
+
+The first `uv run` in coreai-models builds its environment, which takes about 1 GB. If another environment is active, uv warns that `VIRTUAL_ENV` doesn't match and ignores it. That's fine.
+
 Setup notes:
 
 - The Homebrew llama.cpp has `llama-quantize` but not `convert_hf_to_gguf.py`. The converter comes from the source repo.
@@ -37,10 +49,12 @@ It reported 4.502 bits per weight. The weights file is 278,065,747 bytes. That's
 
 ## Recipe 2: GGUF Q4_K_M
 
-This takes two steps: convert to an F16 GGUF, then quantize.
+This takes two steps: convert to an F16 GGUF, then quantize. The converter reads a folder, not a model name, so the second line downloads the model if needed and finds its folder in the Hugging Face cache:
 
 ```
-python ~/src/llama.cpp/convert_hf_to_gguf.py <hf snapshot folder> --outtype f16 --outfile qwen05_f16.gguf
+source ~/.venvs/gguf/bin/activate
+MODEL=$(python -c "from huggingface_hub import snapshot_download; print(snapshot_download('Qwen/Qwen2.5-0.5B-Instruct'))")
+python ~/src/llama.cpp/convert_hf_to_gguf.py "$MODEL" --outtype f16 --outfile qwen05_f16.gguf
 llama-quantize qwen05_f16.gguf qwen05_q4_k_m.gguf Q4_K_M
 ```
 
