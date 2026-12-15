@@ -184,7 +184,7 @@ python snapback.py <fused> <requantized_g64> <requantized_g32>
 | `fused_fp16` re-quantized, group 64 | 86.67% | 0 of 169 |
 | `fused_fp16` re-quantized, group 32 | 43.63% | 0 of 169 |
 
-The guess was wrong, or at least too simple.
+On this evidence the guess looked wrong, or at least too simple. [Why the base decides it](#why-the-base-decides-it) comes back to it with a better measurement.
 
 In Chapter 03's fuse, the 57 identical tensors are the embedding and all seven projections in layers 0 to 7, which had no adapter. The 112 adapted tensors (layers 8 to 23) have only 85% to 89% of their codes unchanged. That's a lot of movement for a model that behaves like the base.
 

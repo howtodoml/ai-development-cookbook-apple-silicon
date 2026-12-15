@@ -78,6 +78,8 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 
 **Quantization.** Storing weights in fewer bits, with scales to map the small codes back to real values.
 
+**Quantization step.** The gap between two neighbouring levels in a group of quantized weights. It's the group's scale. A change much smaller than a step can be lost in rounding. See [Chapter 06](../chapters/06-conversions/#why-the-base-decides-it).
+
 **Rank.** In LoRA, the inner size r of the update B × A. Usually 8 to 64, much smaller than the layer width.
 
 **Retrieval-augmented generation (RAG).** Looking up relevant documents and putting them in the prompt. The usual way to give a model facts that change.

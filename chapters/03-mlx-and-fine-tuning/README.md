@@ -311,18 +311,15 @@ python -m mlx_lm fuse --model mlx-community/Qwen2.5-0.5B-Instruct-4bit --adapter
 
 This merges the adapter into the base and quantizes the result back to 4-bit, at group size 64. The fused model ran at base speed, 325.8 tokens/s with a peak of 0.339 GB. But it had lost the fine-tune. Its answer was the base model's made-up prose again, almost word for word.
 
-The first explanation was simple. At 4-bit each group has only 16 levels, and the fine-tune's change was smaller than the step between levels, so rounding put the weights back. [Chapter 06](../06-conversions/#why-some-4-bit-copies-keep-the-fine-tune) tested that further, and it doesn't hold as stated:
+The reason is rounding. At 4-bit each group has only 16 levels, and the fine-tune's change is about a tenth of the step between two levels. The base's weights already sit on those levels. Add a tenth of a step, round at the same group size, and most weights go straight back to their old value.
 
-- Re-quantizing the 16-bit fused model at group size 64 also lost the fine-tune.
-- Re-quantizing it at group size 32 kept about half of it.
-- Core AI's 4-bit export, with a block size of 32, also kept about half, at about the same bits per weight as MLX's group-64 copy.
-- The fused weights didn't simply snap back onto the base's 4-bit grid. Only about 85% to 89% of the codes in the adapted layers stayed the same.
+[Chapter 06](../06-conversions/#why-the-base-decides-it) measures this and scores the copies on 100 test examples. Three results matter here:
 
-So bit count alone doesn't decide it. The likely factor is group size: smaller groups give each weight a finer step, so a small change is less likely to be lost. That's still a hypothesis. [Chapter 06](../06-conversions/#scored-on-the-test-set) scores every variant on the 100 test examples. The separate adapter gets 44 exact matches, the group-32 copy 22, and both group-64 copies 0.
+- The separate adapter got 44 exact matches. Both copies quantized at group size 64 got 0: this one, and one made from a 16-bit fuse of the same model. In the second, only about a fifth of the change got through.
+- Group size 32 puts the weights on a different grid. About two thirds of the change got through, and that copy got 22.
+- The same adapter, fused into the original 16-bit model and then quantized at group size 64, got 33. Those weights don't start on a 4-bit grid, so the change came through in full on average. The lost matches come from ordinary rounding noise.
 
-An adapter trained against the 16-bit base held up better. Fused and quantized at group 64, it kept 24 of its 50 exact matches. [Chapter 06](../06-conversions/#trained-on-the-16-bit-base) has the run.
-
-What's safe to say now: fusing into a quantized base isn't free. Keep the adapter separate, fuse into 16-bit, or quantize with care, and always re-test after fusing.
+So the base decides it, not the bit count alone. If you trained on a quantized base, don't fuse and quantize again at the same group size. Keep the adapter separate, or fuse it into the 16-bit original and quantize that. Always re-test after fusing.
 
 ## Recipe 4: fuse into 16-bit, then make an 8-bit copy
 
@@ -416,7 +413,7 @@ So, on a 32 GB Mac with short training examples:
 
 - Up to about 8B, LoRA fits, and its base is full quality.
 - At about 14B, LoRA doesn't fit. The 16-bit weights alone are about 28 GB. QLoRA's 4-bit weights are about 8 GB, which leaves plenty of room. That's an estimate, not a measurement.
-- If you'll serve the model at 4-bit, plan how the adapter gets there. On the 0.5B WikiSQL model, QLoRA's adapter scored 44 of 100 kept separate on its 4-bit base, and 0 once fused and re-quantized at group 64. LoRA's adapter, fused and quantized at group 64, kept 24 of its 50. [Chapter 06](../06-conversions/#trained-on-the-16-bit-base) has the scores.
+- If you'll serve the model at 4-bit, plan how the adapter gets there. On the 0.5B WikiSQL model, QLoRA's adapter scored 44 of 100 kept separate on its 4-bit base, and 0 once fused into that base and re-quantized at group 64. Fused into the 16-bit original first, it scored 33. LoRA's adapter, fused and quantized at group 64, kept 24 of its 50. [Chapter 06](../06-conversions/#why-the-base-decides-it) has the scores and the reason.
 
 ## Distributed MLX
 

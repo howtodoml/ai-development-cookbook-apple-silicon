@@ -109,7 +109,7 @@ The scale and bias add 32 bits per group. At a group size of 64 that's half a bi
 
 So an 8-billion-parameter model is about 16 GB at 16 bits, 8.5 GB at 8-bit and 4.5 GB at 4-bit.
 
-A 4-bit code has only 16 levels. A smaller group gives each group its own scale over fewer weights, so the step between levels fits those weights more closely. That costs extra bits for the extra scales. [Chapter 06](../06-conversions/) shows a case where that difference decided whether a fine-tune survived quantization.
+A 4-bit code has only 16 levels. A smaller group gives each group its own scale over fewer weights, so the step between levels fits those weights more closely. That costs extra bits for the extra scales. [Chapter 06](../06-conversions/) shows a case where group size decided whether a fine-tune survived quantization, though for another reason: the base model was already on a 4-bit grid.
 
 Other formats work differently. GGUF's K-quants use blocks of 256 weights with nested scales, and a GGUF "Q4_K_M" file mixes several types. [Chapter 05](../05-model-formats/) reads these formats byte by byte.
 
