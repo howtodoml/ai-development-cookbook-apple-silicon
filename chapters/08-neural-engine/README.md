@@ -13,7 +13,7 @@ All numbers come from the M5 MacBook Pro described in [Chapter 00](../00-about-t
 | Core AI | `~/.venvs/coreai` | coreai-core 1.0.0, coreai-torch 0.4.4, torch 2.13.0, transformers 5.27.1, numpy 2.5.5, Python 3.12 |
 | Core ML | `~/.venvs/coreml`, made by uv | coremltools 9.0, torch 2.7.0, Python 3.12 |
 
-coremltools 9.0 is tested up to torch 2.7.0, so it gets its own environment:
+coremltools 9.0 is tested up to torch 2.7.0, so it gets its own environment. This installs the main packages. For the exact set used here, see [Chapter 00](../00-about-this-book/#set-up-the-environments).
 
 ```
 uv venv ~/.venvs/coreml --python 3.12
@@ -106,6 +106,8 @@ Core ML has its own placement plan, `MLComputePlan` in coremltools. It reports t
 | `CPU_AND_NE` | Neural Engine 297, CPU 7 | Neural Engine 81.1%, CPU 18.9% |
 
 Core ML plans the same 3D model onto the Neural Engine. It does that for `CPU_AND_NE`, and also for `ALL`, which leaves the choice to Core ML.
+
+The 7 operations left on the CPU are all in the first step, where each token ID picks its row from the embedding matrix. Six of them only prepare the IDs. The seventh is the lookup itself, and it carries nearly all of the CPU's 18.9% share of the estimated cost. The 12 encoder layers were planned entirely on the Neural Engine. Apple's guide to transformers on the Neural Engine recommends a 4D layout with 1x1 convolutions in place of linear layers. That might make the layers faster. It wasn't tried here, and it wouldn't change the lookup.
 
 ## Recipe 4: measure speed and power
 
@@ -360,6 +362,8 @@ That holds beyond one sentence of 128 tokens, but not far. The GPU was faster fr
 Core AI's Neural Engine preference wasn't honoured. With coreai-core 1.0.0 on macOS 27.2.1, the plan put nothing on the Neural Engine, and powermetrics read 0 mW of ANE power in every Core AI window. The model ran on the GPU exactly as it did with the GPU preferred. The CPU preference was honoured. Its profiler events name BNNS kernels, one of them `arithmetic_vadd_fp16_sme2_1`, which points to the M5's SME2 matrix unit.
 
 Core ML and Core AI were given the same model, at the same shape and precision. So the difference is in Core AI's handling of the preference, not in the model or the machine. It held from both Python and Swift. This was measured on one model and one control.
+
+These tests don't show why. The preference is a request, so Core AI may have judged the GPU the better choice. Its Neural Engine path may not cover these operations yet, or the preference may not reach that path at all. Core AI gave no reason in its plan, so check again with each release.
 
 ## Which one to use today
 

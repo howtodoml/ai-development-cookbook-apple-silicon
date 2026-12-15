@@ -58,9 +58,15 @@ The **KV cache** holds the attention keys and values for every token so far, so 
 
 Llama 3.1 8B has 32 layers, 8 KV heads and a head dimension of 128. At 16 bits that's 2 × 32 × 8 × 128 × 2 = 131,072 bytes, or 128 KiB per token. So 8,192 tokens of context take 1 GiB. Every new token also reads the whole cache, so decode gets a little slower as the context grows.
 
+The formula counts layers that keep a full KV cache. Some newer models mix in layers that keep a small fixed-size state instead, so count only the others. [Chapter 05](../05-model-formats/#reading-the-architecture-qwen35-9b) reads one.
+
 ### How much of it the GPU can use
 
-macOS doesn't let the GPU wire all of RAM. MLX reports the limit as `max_recommended_working_set_size`. On a 32 GB M5 running macOS 27.2.1 it's 24.96 GiB, or 78% of RAM. You can raise it with `sysctl iogpu.wired_limit_mb`. The default changes between macOS versions, so measure it on each machine. Chapter 02 shows how.
+macOS doesn't let the GPU wire all of RAM. MLX reports the limit as `max_recommended_working_set_size`. On a 32 GB M5 running macOS 27.2.1 it's 24.96 GiB, or 78% of RAM. The default changes between macOS versions, so measure it on each machine. Chapter 02 shows how.
+
+You can raise it with `sudo sysctl iogpu.wired_limit_mb=<MB>`, but be careful. The setting covers the whole system, and wired memory can't be swapped out. Set it close to the size of RAM, and macOS and your other apps can run short, which can freeze the Mac. Leave several GB free. Nothing in this book needs it changed.
+
+MLX has a separate setting, `mx.set_wired_limit()`. It covers one process, and it can't go above the system limit. It tells MLX how much of its own memory to keep resident, so it doesn't make room for a bigger model. mlx-lm sets it for you when it generates text.
 
 ## How a language model is put together
 

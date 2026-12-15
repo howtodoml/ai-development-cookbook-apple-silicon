@@ -164,8 +164,10 @@ def main():
     if args.prefill_step_size:
         kwargs["prefill_step_size"] = args.prefill_step_size
 
-    # Warm up so the timed run doesn't include first-call setup.
-    for _ in stream_generate(model, tokenizer, "Hello", max_tokens=8, draft_model=draft):
+    # Warm up so the timed run doesn't include first-call setup. Use the same settings,
+    # and quantize the cache from the start so that path is warm too.
+    warm = kwargs | ({"quantized_kv_start": 0} if args.kv_bits else {})
+    for _ in stream_generate(model, tokenizer, "Hello", max_tokens=8, draft_model=draft, **warm):
         pass
     mx.reset_peak_memory()
 

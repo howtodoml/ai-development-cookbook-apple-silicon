@@ -91,6 +91,7 @@ This is a small test. A difference of one or two questions means little. The ans
 - Use Qwen3.6-35B-A3B with 12 passages and merged search. Peak memory was 21.3 GB. On a 16 GB Mac, use Qwen3-4B, which peaked at 3.5 GB, and check its answers more carefully.
 - Show the passage next to the answer. It's how people catch the wrong ones, and it teaches them the terms that make the next question work.
 - Add the words people really use to the documents. A short glossary or a list of synonyms in the folder gives the search something to match.
+- If the right passage often isn't found, two common next steps are to let neighbouring passages overlap, and to have a second model re-rank the first 20 or 30. Neither was tested here.
 - Put the whole folder in the prompt only if it's small and you have many questions about it in one sitting.
 - Write your test questions without looking at the documents. Better still, collect them from the people who'll use it.
 
@@ -218,6 +219,7 @@ The second prompt and the final checks were written after looking at mistakes on
 
 - Start with a 4B model at 4-bit and 32 messages at a time. At 7,727 an hour, eight hours is about 60,000 short messages. Peak memory was 10.9 GB.
 - Ask the model to find and copy. Do sums, dates and lookups in code.
+- Forcing the output to fit a schema is worth having if your tools offer it, such as guided generation in Apple's Foundation Models framework. It prevents broken JSON and missing fields. It can't tell you that a value is wrong, so keep the checks. With the second prompt, the three larger models returned usable JSON all 600 times anyway.
 - Write the checks before you tune the prompt. They tell you which records to trust, and they go on working after you change the model.
 - Count the wrong records that passed, on messages you've labelled by hand. Use a fresh set after every change, or you'll be measuring how well you fixed the old one.
 - These messages are tidier than real ones. Expect lower scores, and more records sent to a person, on your own.
@@ -249,7 +251,7 @@ YOLOX is built from convolutions, so it takes any size whose sides are multiples
 
 [`detect_stream.py`](detect_stream.py) converts the model to Core ML and then plays a camera. Frames come due on a clock, whether or not the last one is finished. Up to three can wait. After that, the oldest is dropped.
 
-It uses the Core ML environment from [Chapter 08](../08-neural-engine/#what-you-need), with a few more packages:
+It uses the Core ML environment from [Chapter 08](../08-neural-engine/#what-you-need), with a few more packages. If you made that environment from `requirements/coreml.txt`, they're already there:
 
 ```
 uv pip install --python ~/.venvs/coreml/bin/python torch==2.7.0 torchvision==0.22.0 opencv-python-headless pillow loguru tabulate psutil pycocotools
@@ -313,7 +315,8 @@ Three of these settings then ran for five minutes, 45,000 frames each:
 - A base M5 can keep up with this camera. Seven of the eight settings dropped 4 frames or fewer out of 4,500.
 - A top speed just above the target isn't enough. S at 640 × 384 reaches 153 frames/s on the Neural Engine, 2% more than it needs. After any stall it catches up by only 3 frames a second, so 1% of its results took about 25 ms or more. The GPU has twice the speed it needs, so it recovers quickly.
 - Faster hardware doesn't mean a shorter delay at a fixed rate. The GPU took about 3.1 ms for S at 640 × 384 when it ran flat out, and about 5.2 ms when it had to wait for each frame. It was probably running at a lower clock between frames. That wasn't checked.
-- The Neural Engine didn't always use the least energy. It did for Tiny at 416 × 256. With Tiny at 416 × 416 and S at 640 × 384, the GPU used less. In the S run, the Neural Engine itself drew only 1.9 W, but the CPU drew 6.0 W. That program almost never got a pause between frames, which probably explains it. Count the whole chip, not one unit.
+- The Neural Engine didn't always use the least energy. It did for Tiny at 416 × 256. With Tiny at 416 × 416 and S at 640 × 384, the GPU used less. In the S run, the Neural Engine itself drew only 1.9 W, but the CPU drew 6.0 W. Count the whole chip, not one unit.
+- Shrinking the frame isn't what keeps the CPU busy. S at 640 × 640 on the GPU does the same work on each frame, and its CPU drew 1.5 W. Having no pause between frames is part of it. In a later session, the same Neural Engine setting drew 6.0 W of CPU power at 150 frames/s, 4.3 W at 120 and 3.2 W at 100. That's still more than the GPU runs, and the rest wasn't traced.
 - Heat wasn't a problem over five minutes. The delays stayed the same. Power varied more than speed: Tiny on the Neural Engine drew 1.4 W in the short run and 2.4 W in the long one, and the difference was in the CPU.
 - A few stalls come from the rest of the system. The worst delay in the long Tiny run was 35 ms. A buffer of three frames covers 20 ms, so a few frames were lost.
 
@@ -325,6 +328,7 @@ The top speeds come from session 1 and everything at 150 frames/s from session 2
 - If the GPU is busy with something else, or the Mac runs on battery, use Tiny at 416 × 256 on the Neural Engine. It has 2.7 times the speed it needs and drew the least power. Give it a buffer longer than three frames if none may be lost.
 - Match the model's input to the shape of your camera before you try a smaller model. It's free speed.
 - Leave room. In these runs, every setting with a top speed of at least 1.4 times the camera's rate kept 99% of its delays under 9 ms. Measure the slowest 1% of delays, not the average.
+- In an app, write this part in Swift. The camera gives you a `CVPixelBuffer`, and Core ML can take one directly, so you skip the copies that Python makes. That should help the delay and the CPU power. It wasn't measured here.
 - macOS isn't a real-time system. If a late result could hurt someone or break a machine, this isn't the right tool for that part of the job.
 
 ### Your own objects

@@ -107,6 +107,28 @@ A vision model's image encoder comes as a separate `mmproj` GGUF. Here it's a CL
 
 Ollama stores GGUF files under their sha256 hash, with no file extension. They're still ordinary GGUF files.
 
+## Core ML and Core AI packages, from the inside
+
+Both look like one file in Finder, but they're folders. These are the two copies of the embedding model that [Chapter 08](../08-neural-engine/) makes:
+
+```
+bge_base_fp16_s128.mlpackage/
+  Manifest.json                              lists the parts and names the model file
+  Data/com.apple.CoreML/model.mlmodel        the program: operations, inputs and outputs
+  Data/com.apple.CoreML/weights/weight.bin   the weights
+
+bge_base_fp16_s128.aimodel/
+  metadata.json                              asset version, creation date and producer
+  main.mlirb                                 the program and its weights, in one file
+  main.hash                                  32 bytes
+```
+
+Core ML keeps the program and the weights apart. Core AI puts them together: `main.mlirb` is 217,336,773 bytes, almost the whole asset. The extension suggests MLIR bytecode, the format of a widely used compiler toolkit, but the file wasn't decoded here.
+
+When an app is built, Xcode compiles an `.mlpackage` into an `.mlmodelc` folder. A language model exported by coreai-models comes with one more layer: an outer folder with its own `metadata.json` and the tokenizer next to the `.aimodel`.
+
+`inspect_models.py` doesn't read either format. To see which operations a package holds and where they would run, use the placement plans in Chapter 08.
+
 ## Reading the architecture: Qwen3.5-9B
 
 The header and `config.json` together show how a model is built.

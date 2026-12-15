@@ -267,6 +267,8 @@ What the runs show:
 
 Use speculative decoding when the output is predictable: code, structured data, text copied or reshaped from the prompt. Measure how many tokens come from the draft on your own prompts, and tune `--num-draft-tokens` to them.
 
+It's a tool for one user at a time. In mlx-lm 0.32.2, `mlx_lm server` turns batching off when it's started with a draft model, just as it does with `--kv-bits`. For several users at once, [batching](#the-same-two-models-under-load) gains far more.
+
 ### A smaller KV cache
 
 Every new token reads the whole KV cache. For Qwen3-8B that's 144 KiB per token at 16 bits (Recipe 3), so about 1.2 GB at 8,400 tokens and 2.5 GB at 16,700. `--kv-bits` stores the cache at 8 or 4 bits. Like the weights, it keeps one scale and bias per group of 64, so 4-bit costs 4.5 bits per value and 8-bit costs 8.5.

@@ -37,6 +37,32 @@ macOS 27.2.1 and Xcode 27.2.
 
 Each chapter gives the setup steps it needs.
 
+### Set up the environments
+
+The tools need different versions of torch and transformers, so each group gets its own environment. The [`requirements`](../../requirements/) folder lists the packages for each one. With [uv](https://docs.astral.sh/uv/), from the top of this repository:
+
+```
+uv venv ~/.venvs/mlx --python 3.14
+uv pip install --python ~/.venvs/mlx/bin/python -r requirements/mlx.txt
+uv venv ~/.venvs/coreai --python 3.12
+uv pip install --python ~/.venvs/coreai/bin/python -r requirements/coreai.txt
+uv venv ~/.venvs/coreml --python 3.12
+uv pip install --python ~/.venvs/coreml/bin/python -r requirements/coreml.txt
+uv venv ~/.venvs/gguf --python 3.12
+uv pip install --python ~/.venvs/gguf/bin/python -r requirements/gguf.txt
+```
+
+You only need the one a chapter asks for. Most chapters use `mlx`. Chapter 06 adds `gguf` and `coreai`, Chapter 08 uses `coreai` and `coreml`, and Chapter 09 uses `mlx` and `coreml`.
+
+### On an older Mac or an older macOS
+
+Nothing here was run on an M1 to M4, or on a macOS before 27. This is what to expect:
+
+- The method carries over: the sizing sums, the bandwidth ceiling, the formats, the conversions and the fine-tuning recipes. Your numbers will differ. MLX 0.32.5 has builds for macOS 14 and later.
+- Prefill will be slower. The M5 has Neural Accelerators in its GPU cores, and earlier chips don't. Decode follows your chip's memory bandwidth.
+- Everything that uses Core AI was run on macOS 27.2.1 only. The Core ML models in Chapters 08 and 09 are built for macOS 15 and later, but where each operation runs, and so the speed and power, can change with the chip and the macOS version.
+- The Foundation Models features in Chapter 07 are described as of WWDC26. Check which macOS version each one needs.
+
 ## How to run the code
 
 Each chapter folder holds its text in `README.md` and its scripts beside it. Clone the repository, `cd` into a chapter, and follow the commands in order.

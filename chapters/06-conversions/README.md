@@ -18,6 +18,8 @@ Each converter gets its own Python environment. They pin different versions of t
 
 Activate the matching environment before each recipe, for example `source ~/.venvs/mlx/bin/activate` for the MLX commands. Otherwise `python` may be the system or Homebrew Python, and you'll get `No module named mlx_lm`.
 
+The exact package versions are in the [`requirements`](../../requirements/) folder. [Chapter 00](../00-about-this-book/#set-up-the-environments) shows how to install them. Apple's coreai-models repository manages its own environment.
+
 Setup notes:
 
 - The Homebrew llama.cpp has `llama-quantize` but not `convert_hf_to_gguf.py`. The converter comes from the source repo.
@@ -255,7 +257,24 @@ Training had the same 2.933M trainable parameters. Validation loss went from 2.7
 - Group 64 kept about half: 24 of 50. All 100 of its answers were SQL, and 98 stopped by themselves. Its misses were wrong columns, values or aggregates, not prose.
 - Group 32 kept 33, about two thirds.
 
-At the same 4.50 bits and the same group size of 64, the fine-tune trained on the 4-bit base kept none of its 44, and this one kept 24 of its 50. So group size isn't the whole story. The next section shows what is.
+At the same 4.50 bits and the same group size of 64, the fine-tune trained on the 4-bit base kept none of its 44, and this one kept 24 of its 50. So group size isn't the whole story. [Why the base decides it](#why-the-base-decides-it) shows what is.
+
+### A few layers at 6 bits
+
+Not every layer has to use the same number of bits. `--quant-predicate` in `mlx_lm convert` picks a ready-made mix. `mixed_4_6` keeps most weights at 4 bits and gives 6 bits to the `v_proj` and `down_proj` matrices in about half the layers: the first eighth, the last eighth and every third one between. That's close to what llama.cpp does for Q4_K_M.
+
+```
+python -m mlx_lm convert --hf-path fused16 --mlx-path fused16_mixed46 -q --quant-predicate mixed_4_6
+```
+
+| Copy of `fused16` | Bits per weight | Exact match | Stopped by itself |
+|---|---:|---:|---:|
+| 4-bit, group 64 | 4.50 | 24 | 98 |
+| Mixed 4 and 6 bits, group 64 | 4.72 | 29 | 100 |
+| 4-bit, group 32 | 5.00 | 33 | 99 |
+| 8-bit, group 64 | 8.50 | 52 | 100 |
+
+The extra bits bought back some of the matches, but not most of them. The three 4-bit copies line up by size, so on this model the mix was no better than a smaller group. With 100 examples, a gap of 4 or 5 is small. If 8-bit fits, it's the safer choice.
 
 ### Why the base decides it
 
@@ -298,7 +317,7 @@ The figures are medians over the 112 adapted tensors, except the last column, wh
 - Both changes are the same size: about a tenth of a step. Training on the 16-bit base didn't make it bigger.
 - A weight from the 4-bit base already sits on a 4-bit grid with group size 64. Add a tenth of a step, round to that grid again, and most weights go straight back to their old value. Re-quantizing finds a grid close to the old one but not the same. That's why 14% of the codes moved in the snapback test, and why about a fifth of the change still gets through. So the snapback guess was right. Comparing codes one for one just couldn't show it.
 - A weight from the 16-bit base can lie anywhere between grid points. That's what 0.30 steps off means: about what evenly spread values give. A tenth of a step pushes some of those weights over a rounding boundary and leaves the rest alone. Across a whole tensor, the change comes through in full on average.
-- Group 32 puts the 4-bit base on a different grid, about halfway to evenly spread. Two thirds of the change gets through, which fits 22 of 44.
+- Group 32 puts the 4-bit base on a different grid, about halfway to evenly spread. Two thirds of the change gets through, which fits 22 of 44. Core AI's 4-bit copy uses a block size of 32, so it probably keeps its 19 for the same reason. `kept.py` can't read that format, so this wasn't measured.
 - The 16-bit-base copies still lose matches, 24 of 50 at group 64. That's ordinary rounding noise. `kept.py` also prints it: at group 64 it's about 8 times the change's own squared size. None of the change is lost.
 
 So a fine-tune trained against a quantized base shouldn't be quantized again at the same group size. Fuse it into the 16-bit original and quantize that, or keep it as a separate adapter.

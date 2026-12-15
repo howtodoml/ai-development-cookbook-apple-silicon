@@ -124,13 +124,25 @@ Keys and values, for every layer and KV head, at 2 bytes each:
 2.1 GB × 10 users ≈ 21.5 GB
 ```
 
+That's the worst case, with all ten users at the full 8,192 tokens at once. Plan for it anyway. The server also keeps the caches of recent prompts, up to 10 by default, so that follow-up questions are quick. Those come on top. Set `--prompt-cache-bytes` to limit them.
+
 ### Step 4: total, and what fits it
 
 ```
 34.8 GB + 21.5 GB ≈ 56.3 GB, plus working memory
 ```
 
-The GPU can't use all of a Mac's memory. On the 32 GB test machine its budget was 78% (see Chapter 02, Recipe 1). If larger Macs keep that ratio, a 96 GB Mac allows about 80 GB and a 128 GB Mac about 107 GB. That ratio hasn't been checked on a larger machine, so run `mx.device_info()` on the real one.
+The GPU can't use all of a Mac's memory. On the 32 GB test machine its budget was 78% (see Chapter 02, Recipe 1).
+
+Watch the units here. A Mac sold with 32 GB has 32 GiB, which is 34.4 GB in the decimal units used for model sizes. Its budget is 24.96 GiB, or 26.8 GB. If larger Macs keep the 78%:
+
+| Mac | Memory | GPU budget at 78% |
+|---|---:|---:|
+| 32 GB, measured | 34.4 GB | 26.8 GB |
+| 96 GB | 103.1 GB | about 80 GB |
+| 128 GB | 137.4 GB | about 107 GB |
+
+That ratio hasn't been checked on a larger machine, so run `mx.device_info()` on the real one.
 
 The current Mac Studio comes with an M5 Max (up to 128 GB, 460 or 614 GB/s) or an M5 Ultra (96 GB and up, 1.2 TB/s). Either a 128 GB M5 Max or a 96 GB M5 Ultra holds this workload with room to spare.
 
@@ -180,7 +192,7 @@ A 3B model such as Qwen2.5-3B (3.09B parameters) at MLX 4-bit:
 3.09 × 10⁹ × 4.5 ÷ 8 ≈ 1.7 GB of weights
 ```
 
-Add the KV cache for the context you'll allow, using Step 3 above with that model's shape. Then check what an app may actually use on the target device. An app gets only part of the device's memory, and the operating system decides how much. Test on the oldest device you plan to support, not the newest.
+Add the KV cache for the context you'll allow, using Step 3 above with that model's shape. Then check what an app may actually use on the target device. An app gets only part of the device's memory, and the operating system decides how much. Test on the oldest device you plan to support, not the newest. On iPhone and iPad, `os_proc_available_memory()` tells your app how much it has left. Go past the limit, and the system ends the app.
 
 After quantizing, run your evaluation set again. A fine-tune that's correct at 16 bits can be wrong at 4 bits, as Chapter 06 found.
 

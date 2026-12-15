@@ -114,7 +114,7 @@ That extra time isn't a fixed cost, though. It was about 3 ms per token on the 0
 
 MLX at 4-bit decoded 3.5 to 3.8 times faster than PyTorch at bf16. Almost all of that comes from precision. The 4-bit weights are 4.6 GB against 16.4 GB, so each token reads about 3.6 times fewer bytes. [Chapter 02](../02-memory-bandwidth-and-speed/) explains why decode speed follows the bytes.
 
-So if a comparison shows MLX several times faster than PyTorch on a large model, check the precision of each side first. Two cautions about this one: speed says nothing about quality, and a 4-bit model isn't the same model. PyTorch can run quantized models too, which wasn't tried here.
+So if a comparison shows MLX several times faster than PyTorch on a large model, check the precision of each side first. Two cautions about this one: speed says nothing about quality, and a 4-bit model isn't the same model. PyTorch can run quantized models too, and it has `torch.compile`. Neither was tried here.
 
 ## Prefill: overhead at short prompts, compute at long ones
 
@@ -142,7 +142,7 @@ To check a port or a conversion, compare logits within a tolerance. Don't expect
 
 ## Two numbers not to compare
 
-Memory is measured differently on each side. PyTorch's figure is `torch.mps.driver_allocated_memory()`, which includes memory its allocator keeps in reserve. MLX's is `mx.get_peak_memory()`. These two figures don't show that MLX uses 20% less memory.
+Memory is measured differently on each side. PyTorch's figure is `torch.mps.driver_allocated_memory()`, which includes memory its allocator keeps in reserve. (`torch.mps.current_allocated_memory()` counts only live tensors, but it's a reading at one moment, not a peak.) MLX's is `mx.get_peak_memory()`. These two figures don't show that MLX uses 20% less memory.
 
 Load time isn't like for like either. MLX memory-maps the weights and loads them lazily, so part of its load cost moves into the first forward pass. PyTorch's 0.76 s is also from an earlier version of the script, which built the model on the CPU and then copied it to the GPU. The current one reads the weights straight into GPU memory, and took 1.47 s. It avoids the risk of holding a large model in memory twice.
 

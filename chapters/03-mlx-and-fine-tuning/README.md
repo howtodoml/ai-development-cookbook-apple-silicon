@@ -63,6 +63,8 @@ A transform takes a function and returns a new function. Transforms can be neste
 
 `mx.compile` helps most when a function has many small elementwise operations. It helps least when a few big matrix multiplies dominate. A compiled function that changes state, such as a model and its optimizer, must declare that state as `inputs` and `outputs`.
 
+A compiled function is traced again when its inputs change shape or type, so varying lengths cost time. Pad to a few fixed sizes, or try `shapeless=True` if the function allows it. Python code inside the function runs only during tracing. An `if` on an ordinary Python value is fixed at that point.
+
 ## MLX next to PyTorch and JAX
 
 MLX has PyTorch's shape on the outside and something closer to JAX on the inside.
@@ -130,7 +132,7 @@ Building the graph took a few microseconds. All the work happened in `mx.eval`. 
 
 The first run of an earlier version, without the warm-up, looked very different. The matmul took 61.6 ms, eager training ran at 1,171 steps/s and compiled training at 756 steps/s. Compile came out 0.65x, slower than eager.
 
-The tracing cost doesn't explain that, because the warm run's first 20 steps took only 0.01 s even with compile. The warm run was faster across the board: eager by about 2.1x, compiled by about 4.0x and the matmul by about 3.8x. The likely cause is one-time GPU start-up in the first process: Metal compiling its shaders, which are then cached for later runs. The compiled run had new fused kernels to build, so it was hit hardest. This is the likely cause, not a tested one.
+The tracing cost doesn't explain that, because the warm run's first 20 steps took only 0.01 s even with compile. The warm run was faster across the board: eager by about 2.1x, compiled by about 4.0x and the matmul by about 3.8x. The likely cause is one-time GPU start-up in the first process: Metal compiling its shaders, which are then cached for later runs. The compiled run had new fused kernels to build, so it was hit hardest. The GPU raising its clock speed under load may add to it. These are likely causes, not tested ones.
 
 Two rules follow:
 
@@ -405,11 +407,41 @@ The trainable count checks out by hand, the same way as in Recipe 2. Qwen3-8B ha
 What the runs show:
 
 - Peak memory is the frozen weights plus a few GB. The adapter itself is small. Its weights, gradients and Adam's two state values, at 4 bytes each, come to about 0.16 GB. The rest of the extra is activations and working buffers. These examples are short, about 92 tokens each. Longer examples or a bigger batch will need more.
-- LoRA on an 8B model fits a 32 GB Mac. Its 20.32 GB peak leaves about 6.5 GB of the 26.8 GB GPU budget from [Chapter 02](../02-memory-bandwidth-and-speed/#recipe-1-find-your-machines-numbers). With much longer sequences, that headroom would go.
+- LoRA on an 8B model fits a 32 GB Mac. Its 20.32 GB peak leaves about 6.5 GB of the 26.8 GB GPU budget from [Chapter 02](../02-memory-bandwidth-and-speed/#recipe-1-find-your-machines-numbers). With much longer sequences, that headroom goes, as [the next part](#longer-examples) shows.
 - QLoRA wasn't slower here. Both ran at about 350 tok/s. Dequantizing the base on the fly didn't show up at this size.
 - The 16-bit base started at a lower validation loss, 2.806 against 2.930, and stayed slightly ahead. That's the cost of the 4-bit base. Five validation batches and 50 steps are too few to say how big the gap is after a full run.
 
-So, on a 32 GB Mac with short training examples:
+### Longer examples
+
+WikiSQL examples are short. Real ones often run to thousands of tokens, and the activations grow with them. `--grad-checkpoint` trades time for memory: it throws away each layer's activations in the forward pass and computes them again in the backward pass.
+
+To see the effect, join WikiSQL examples into long ones, then train on one at a time, cut to 1,024 or 2,048 tokens:
+
+```
+python -c "import json, os; from datasets import load_dataset as l; os.makedirs('long_wikisql', exist_ok=True); t = l('mlx-community/wikisql', split='train')['text']; [open(f'long_wikisql/{n}.jsonl', 'w').writelines(json.dumps({'text': '\n\n'.join(t[i:i+40])}) + '\n' for i in range(a, b, 40)) for n, a, b in (('train', 0, 800), ('valid', 800, 1000))]"
+python lora_peak.py --model mlx-community/Qwen3-8B-4bit --train --data long_wikisql --iters 10 --num-layers 16 --batch-size 1 --max-seq-length 2048 --steps-per-report 5 --steps-per-eval 1000 --val-batches 1 --adapter-path adapters_tmp --grad-checkpoint
+```
+
+mlx-lm warns that the examples are being truncated. That's the point here, because it makes them all the same length.
+
+| Base | Tokens per example | Checkpointing | Peak memory | Training speed |
+|---|---:|---|---:|---:|
+| 4-bit (QLoRA) | 1,024 | off | 10.22 GB | 400 tok/s |
+| 4-bit (QLoRA) | 1,024 | on | 6.19 GB | 333 tok/s |
+| 4-bit (QLoRA) | 2,048 | off | 14.54 GB | 386 tok/s |
+| 4-bit (QLoRA) | 2,048 | on | 7.10 GB | 334 tok/s |
+| 16-bit (LoRA) | 2,048 | on | 20.16 GB | 324 tok/s |
+
+- Without checkpointing, going from 1,024 to 2,048 tokens added 4.3 GB. With it, 0.9 GB.
+- Checkpointing cost 13% to 17% of the training speed.
+- 16-bit LoRA at 2,048 tokens fits a 32 GB Mac with checkpointing on. Without it, the sums give about 26 GB for a single example: 16.4 GB of weights plus the 9.9 GB that the 4-bit run used on top of its own. The GPU budget is 26.8 GB, so that run wasn't tried.
+- These runs used one example per step. A batch of 4 needs far more, so lower `--batch-size` first. `--grad-accumulation-steps` gives you the effect of a bigger batch without the memory.
+
+If your data has separate prompts and answers, look at `--mask-prompt` too. It trains on the answers only, which matters when the prompts are much longer. It doesn't work on plain text data like WikiSQL's, and it wasn't tested here.
+
+### Which one to pick
+
+On a 32 GB Mac with short training examples:
 
 - Up to about 8B, LoRA fits, and its base is full quality.
 - At about 14B, LoRA doesn't fit. The 16-bit weights alone are about 28 GB. QLoRA's 4-bit weights are about 8 GB, which leaves plenty of room. That's an estimate, not a measurement.
