@@ -30,7 +30,7 @@ macOS 27.2.1 and Xcode 27.2.
 
 | Environment | Contents |
 |---|---|
-| MLX | Python 3.14.7, mlx 0.32.5, mlx-lm 0.32.2, transformers 5.27.1, torch 2.15.0, accelerate 1.16.0 |
+| MLX | Python 3.14.7, mlx 0.32.5, mlx-lm 0.32.2, transformers 5.27.1, torch 2.15.0, accelerate 1.16.0, peft 0.22.0 |
 | llama.cpp | Homebrew llama.cpp 1.1.1 (build 12977); GGUF converter from llama.cpp source |
 | Core AI | coreai-torch 0.4.4, coreai-core 1.0.0, coreai-opt 0.5.0, torch 2.13.0 |
 | Core ML | coremltools 9.0, torch 2.7.0 |

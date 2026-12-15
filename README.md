@@ -16,7 +16,7 @@ The recipes were tested on a base M5 MacBook Pro with 32 GB of memory. Chapter 0
 | [01 Concepts](chapters/01-concepts/) | Apple Silicon, LLM architecture and quantization basics |
 | [02 Memory bandwidth and speed](chapters/02-memory-bandwidth-and-speed/) | Measure decode speed against the bandwidth ceiling, then make it faster |
 | [03 MLX and fine-tuning](chapters/03-mlx-and-fine-tuning/) | Learn MLX, then fine-tune with QLoRA and serve the result |
-| [04 MLX vs PyTorch MPS](chapters/04-mlx-vs-pytorch-mps/) | Run the same model both ways and find where the time goes |
+| [04 MLX vs PyTorch MPS](chapters/04-mlx-vs-pytorch-mps/) | Run the same model both ways, find where the time goes, and move a LoRA run between them |
 | [05 Model formats](chapters/05-model-formats/) | Read safetensors, MLX 4-bit and GGUF files byte by byte |
 | [06 Conversions](chapters/06-conversions/) | Convert one model to MLX 4-bit, GGUF and Core AI, and compare them |
 | [07 Choosing where a model runs](chapters/07-choosing-where-a-model-runs/) | Decide where a workload runs, and size the hardware for it |

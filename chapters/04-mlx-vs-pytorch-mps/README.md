@@ -1,6 +1,6 @@
 # 04 MLX vs PyTorch MPS
 
-This chapter runs one model on one Mac twice: once in PyTorch on the MPS backend, once in MLX. Both read the same weights from the same memory, yet MLX decodes about a third faster. The chapter finds where the extra time goes, and what changes on a bigger model.
+This chapter runs one model on one Mac twice: once in PyTorch on the MPS backend, once in MLX. Both read the same weights from the same memory, yet MLX decodes about a third faster. The chapter finds where the extra time goes, and what changes on a bigger model. The last recipe trains one LoRA adapter across both frameworks.
 
 All numbers come from the M5 MacBook Pro described in [Chapter 00](../00-about-this-book/) (base M5, 32 GB, 153 GB/s).
 
@@ -30,6 +30,7 @@ The model code and the weights carry across. A Hugging Face model trained in PyT
 
 - The MLX environment from [Chapter 00](../00-about-this-book/), with PyTorch and transformers installed in the same venv. This run used PyTorch 2.15.0, transformers 5.27.1, MLX 0.32.5 and Python 3.14.7.
 - `accelerate` in the same venv (1.16.0 here). transformers needs it to load weights straight into GPU memory.
+- `peft` in the same venv (0.22.0 here), for the LoRA recipe. If your environment is older than that recipe, add it with `uv pip install --python ~/.venvs/mlx/bin/python peft==0.22.0`.
 - About 1 GB of disk for Qwen2.5-0.5B-Instruct. The 8B recipe needs about 21 GB more, and a Mac with 32 GB of memory.
 
 ## Recipe: the same model in both frameworks
@@ -152,6 +153,123 @@ Memory is measured differently on each side, so the tables and the result files 
 So these figures don't show that MLX uses 20% less memory.
 
 Load time isn't like for like either. MLX memory-maps the weights and loads them lazily, so part of its load cost moves into the first forward pass. PyTorch's 0.76 s is also from an earlier version of the script, which built the model on the CPU and then copied it to the GPU. The current one reads the weights straight into GPU memory, and took 1.47 s. It avoids the risk of holding a large model in memory twice.
+
+## Recipe: one LoRA run, two frameworks
+
+This recipe starts a LoRA run in one framework and finishes it in the other. LoRA itself is explained in [Chapter 03](../03-mlx-and-fine-tuning/#lora). The base weights are the easy part, because both frameworks read the same Hugging Face folder. The settings, the optimizer and the adapter files all need translating.
+
+[`portable_lora.py`](portable_lora.py) keeps everything that belongs to neither framework in one place:
+
+- [`lora_settings.json`](lora_settings.json) describes the run once.
+- `setup` writes the token batches and the starting adapter, so neither framework's random numbers matter.
+- A checkpoint holds the adapter, Adam's state, the step count and the settings. Either framework can load it.
+
+```
+python portable_lora.py setup
+python portable_lora.py check
+python portable_lora.py train torch --load start --until 300 --save torch300
+python portable_lora.py train torch --load start --until 150 --save torch150
+python portable_lora.py train mlx --load torch150 --until 300 --save torch_then_mlx
+python portable_lora.py compare torch300 torch_then_mlx
+```
+
+The job is the one from [Chapter 03](../03-mlx-and-fine-tuning/#recipe-2-qlora-on-wikisql): Qwen2.5-0.5B-Instruct on WikiSQL, rank 8, the last 16 layers, 300 steps of 4 examples. The base is the 16-bit model here, and the batches are in a different order, so the losses aren't comparable with that chapter's. Files go in `~/mlx-work/portable` unless you pass `--work`. Each checkpoint is 35 MB.
+
+### What has to be translated
+
+| | PyTorch with PEFT 0.22.0 | MLX with mlx-lm 0.32.2 |
+|---|---|---|
+| Strength of the update | `lora_alpha`, divided by the rank | `scale`, used as it is |
+| Which layers | `layers_to_transform`, a list | `num_layers`, counted from the end |
+| Which projections, if you don't say | `q_proj` and `v_proj` for Qwen2 | all seven |
+| Adapter tensors | `lora_A.weight` (rank × in), `lora_B.weight` (out × rank) | `lora_a` (in × rank), `lora_b` (rank × out) |
+| Adam's averages | `exp_avg`, `exp_avg_sq` | `m`, `v` |
+| Adam's step count | one for each tensor | one for the whole optimizer |
+| Adam's bias correction | always on | off unless you ask for it |
+
+So mlx-lm's scale of 20 at rank 8 is a `lora_alpha` of 160. Every tensor is transposed on the way across, and Adam's averages are transposed with it. Both libraries draw the starting values of A from the same range and start B at zero.
+
+PyTorch's optimizer state also numbers the tensors by position, not by name. The script stores it by name, so the order doesn't matter.
+
+### Results
+
+The percentage is the distance between two sets of adapter weights, divided by how far training moved the all-PyTorch weights. Zero means identical.
+
+| Run, 16-bit base | Apart from all-PyTorch | Validation loss |
+|---|---:|---:|
+| All PyTorch | | 1.158 |
+| All MLX | 6.9% | 1.156 |
+| PyTorch to step 150, then MLX | 3.1% | 1.159 |
+| MLX to step 150, then PyTorch | 6.4% | 1.160 |
+
+Run twice, each framework saved exactly the same checkpoint. So the gaps come from the change of framework, but they aren't translation errors. They're rounding. PyTorch with a 16-bit base is 7.8% away from PyTorch with a 32-bit base, about as far as it is from MLX.
+
+With the base at 32-bit (`--dtype float32`), the gaps almost close:
+
+| Run, 32-bit base | Apart from all-PyTorch | Time for 300 steps |
+|---|---:|---:|
+| All PyTorch | | 122 s |
+| All MLX | 0.77% | 72 s |
+| All MLX, `MLX_ENABLE_TF32=0` | 0.14% | 120 s |
+| PyTorch to step 150, then MLX, `MLX_ENABLE_TF32=0` | 0.04% | |
+
+These times aren't a fair race. The script was written to be easy to compare, and it doesn't use `mx.compile`.
+
+### MLX's 32-bit isn't always 32-bit
+
+The M5's GPU has matrix-multiplication units. On chips that have them, MLX may run 32-bit matrix operations at reduced precision, because it's faster. Its [precision page](https://github.com/ml-explore/mlx/blob/v0.32.5/docs/src/usage/precision.rst) says so. `MLX_ENABLE_TF32=0` in front of the command turns that off:
+
+```
+MLX_ENABLE_TF32=0 python portable_lora.py check
+```
+
+`check` compares the two base models' logits at 32-bit, before any training. The largest gap was 0.12 by default and 0.00024 with the variable set. The top token was the same at all 328 positions both times.
+
+The default is fine for ordinary training. Set the variable when you're checking a port, or you can spend a day looking for a bug that isn't there.
+
+### Adam isn't the same Adam
+
+Adam's running averages start at zero, so they're too small at first. Bias correction makes up for that. PyTorch always applies it. MLX's `Adam` and `AdamW` have it off by default, and `mlx_lm lora` uses that default.
+
+Without it the early steps are larger, not smaller, because the average in the denominator is further from its true size. For the same gradients, the step is 3.2 times as large at step 1, 6.6 times at step 12, and still twice as large at step 300.
+
+`--mlx-default-adam` shows the effect. After 300 steps the weights had moved 1.9 times as far as in the PyTorch run, and the validation loss was 1.128 against 1.158. That isn't a worse result. The learning rate is low and the run is short, so bigger steps probably helped. But it's a different experiment from the same settings file, with no error to tell you.
+
+To match PyTorch in `mlx_lm lora`, put this in a file such as `adam.yaml` and add `-c adam.yaml` to the command:
+
+```
+optimizer_config:
+  adam:
+    bias_correction: true
+```
+
+### What a checkpoint needs
+
+`mlx_lm lora` saves the adapter and nothing else. With `--resume-adapter-file` the weights carry on, but Adam starts again from zero, and so do the step count and the order of the data.
+
+`--drop-optimizer` repeats the second half that way. The weights ended about 10% away from the same run with its optimizer state, in both directions. The validation loss hardly changed: 1.158 against 1.159 when MLX finished, and 1.159 against 1.160 when PyTorch did. So for a short run like this one, losing the state costs little. It still means the run can't be repeated exactly. A learning rate schedule would also start again, because it depends on the step count.
+
+### Give the adapter to other tools
+
+`export` writes the adapter in either library's own format, and `loss` loads it back with that library's own loader:
+
+```
+python portable_lora.py export torch_then_mlx --to mlx
+python portable_lora.py export torch_then_mlx --to peft
+python portable_lora.py loss mlx torch_then_mlx_mlx
+python portable_lora.py loss torch torch_then_mlx_peft
+```
+
+The same adapter scored 1.1585 in MLX and 1.1592 in PyTorch. Exported files hold no optimizer state, so keep the checkpoint if you want to train further.
+
+### What doesn't carry across
+
+- **Random seeds.** The same seed gives different numbers in each framework. Save the starting adapter and the batches instead.
+- **The loss, if each library uses its own.** mlx-lm counts one padding token after each short example. This script has one rule for both: real tokens only.
+- **A 4-bit base.** MLX's 4-bit weights aren't the same numbers as another library's, so an adapter trained on one sits on a slightly different model in the other. Train on the 16-bit base if the adapter has to travel. [Chapter 06](../06-conversions/#trained-on-the-16-bit-base) shows how much the base matters.
+- **The position setting, sometimes.** transformers 5 writes `rope_theta` inside `rope_parameters`. mlx-lm 0.32.2's Qwen2 code looks for it at the top level and otherwise uses 1,000,000. A small Qwen2 model with a value of 10,000, saved by transformers 5.27.1, loaded without an error and gave different logits. Run `check` on any model you've saved yourself.
+
+Not tested here: PyTorch on CUDA, QLoRA, DoRA, dropout, weight decay, and learning rate schedules.
 
 ## Which one to use
 

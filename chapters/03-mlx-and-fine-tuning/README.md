@@ -243,7 +243,7 @@ Train:
 python -m mlx_lm lora --model mlx-community/Qwen2.5-0.5B-Instruct-4bit --train --data mlx-community/wikisql --iters 300 --num-layers 16 --batch-size 4 --learning-rate 1e-5 --steps-per-eval 100 --adapter-path adapters
 ```
 
-That's rank 8 and scale 20 (mlx-lm's defaults), adapters on the top 16 of the model's 24 layers, and Adam. Three hundred steps of 4 examples is 1,200 examples, about 1.2 passes over the training set. The run writes its full settings to `adapters/adapter_config.json`.
+That's rank 8 and scale 20 (mlx-lm's defaults), adapters on the top 16 of the model's 24 layers, and Adam. Three hundred steps of 4 examples is 1,200 examples, about 1.2 passes over the training set. The run writes its full settings to `adapters/adapter_config.json`. MLX's Adam leaves out a correction that PyTorch's always applies, so the same settings in PyTorch train differently. [Chapter 04](../04-mlx-vs-pytorch-mps/#adam-isnt-the-same-adam) shows how to match them.
 
 Test:
 
