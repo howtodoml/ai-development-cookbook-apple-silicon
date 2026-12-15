@@ -6,7 +6,7 @@ Terms used across the book, in alphabetical order. Entries are added as chapters
 
 **Attention.** The part of each layer that lets a token look at earlier tokens, using query, key and value projections. See [Chapter 01](../chapters/01-concepts/#how-a-language-model-is-put-together).
 
-**Batching.** Serving several requests in one decode step. One pass over the weights serves every request in the batch, but each still reads its own KV cache. See [Chapter 07](../chapters/07-choosing-where-a-model-runs/#step-5-speed).
+**Batching.** Serving several requests in one decode step. One pass over the weights serves every request in the batch, but each still reads its own KV cache. See [Chapter 07](../chapters/07-choosing-where-a-model-runs/#step-5-speed). Mixture-of-experts models gain less from it.
 
 **Bits per weight.** The average storage per weight, including quantization scales and biases. MLX 4-bit at group size 64 is 4.5.
 

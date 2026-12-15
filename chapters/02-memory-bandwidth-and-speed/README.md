@@ -1,6 +1,6 @@
 # 02 Memory bandwidth and speed
 
-[Chapter 01](../01-concepts/) said decode speed is capped by memory bandwidth divided by the bytes of weights. This chapter checks that on a real machine. It runs Qwen3-8B at 4-bit on a base M5, measures prefill and decode, and compares the result with the ceiling. Then it does the same for a mixture-of-experts model, which reads only part of its weights per token. Last, it tries three ways to make decode faster.
+[Chapter 01](../01-concepts/) said decode speed is capped by memory bandwidth divided by the bytes of weights. This chapter checks that on a real machine. It runs Qwen3-8B at 4-bit on a base M5, measures prefill and decode, and compares the result with the ceiling. Then it does the same for a mixture-of-experts model, which reads only part of its weights per token, and serves both models to many requests at once. Last, it tries three ways to make decode faster.
 
 ## What you need
 
@@ -137,13 +137,71 @@ What the run shows:
 - The dense model ran at 25.2 tok/s here, against 27.5 in Recipe 3. That's run-to-run variation, about 8%, and it came straight after the MoE run. Compare models in the same session.
 - Ignore the prompt speeds of a 16-token prompt. As in Recipe 3, they're mostly start-up cost.
 
-Two cautions. Speed says nothing about quality, so compare the two on your own task. And this was one user. When many requests are batched, different tokens pick different experts, so each step reads more of the weights. Expect the advantage to shrink under load. That hasn't been measured here.
+Two cautions. Speed says nothing about quality, so compare the two on your own task. And this was one user. When many requests are batched, different tokens pick different experts, so each step reads more of the weights. The next section measures that.
 
 The trade suits a Mac. A MoE model needs a lot of memory but little bandwidth per token, and unified memory is the part a Mac has plenty of.
 
+### The same two models under load
+
+[`batch_speed.py`](batch_speed.py) decodes a batch of short requests together and times the whole batch. Each request asks about a different topic and runs for 128 tokens. With `--count-experts`, it also counts how many different experts each layer uses per step. Run it from this folder:
+
+```
+python batch_speed.py --model mlx-community/Qwen3-30B-A3B-4bit --count-experts
+python batch_speed.py --model mlx-community/Qwen3-8B-4bit
+```
+
+This is a new session, so its one-request speeds differ a little from the table above. Speeds are tokens per second for the whole batch, the median of three runs:
+
+| Requests | MoE 30B-A3B | Dense 8B | MoE ÷ dense | Experts used per layer, of 128 |
+|---:|---:|---:|---:|---:|
+| 1 | 61.8 | 28.4 | 2.18x | 8.0 |
+| 2 | 82.5 | 57.4 | 1.44x | 14.0 |
+| 4 | 96.5 | 102.1 | 0.95x | 24.3 |
+| 8 | 133.5 | 186.9 | 0.71x | 38.1 |
+| 16 | 164.2 | 345.0 | 0.48x | 52.9 |
+| 32 | 185.0 | 495.0 | 0.37x | 66.0 |
+| 64 | 401.0 | 655.3 | 0.61x | 77.9 |
+
+The MoE model's advantage doesn't only shrink, it reverses. It's about twice as fast for one request, level at 4, and slower from 8 up. At 32 requests each user gets 5.8 tok/s from the MoE model and 15.5 from the dense one.
+
+The dense model reads all its weights once per step, however many requests share that step. So its total speed grew 17 times from 1 request to 32. The MoE model's grew 3 times. Of the 3.04B parameters it reads per token, 1.81B are in the experts. The other 1.23B are read once per step for everyone. If each request reads its own 8 experts, the sum for 32 requests is:
+
+```
+Read per step:  (1.23 + 32 × 1.81) × 10⁹ × 4.5 ÷ 8 ≈ 33 GB
+Ceiling:        153 GB/s ÷ 33 GB × 32 requests ≈ 147 tokens per second
+```
+
+The requests don't pick 32 × 8 = 256 different experts, though. They share 66 between them. If MLX read each of those once, a step would take about 9 GB and the ceiling would be about 540 tok/s. The measured 185 is much nearer to no sharing than to full sharing.
+
+A control run shows the same thing. With `--same`, every request gets the same prompt, so all of them use the same 8 experts. Up to 4 requests, that was only 3% to 5% faster than different prompts. Overlap alone saves very little.
+
+### Why 64 requests run faster than 63
+
+A step for 64 requests took less time than a step for 32. A second run narrowed it down:
+
+| Requests | Time per step | Whole batch |
+|---:|---:|---:|
+| 32 | 172.9 ms | 185.1 tok/s |
+| 48 | 243.6 ms | 197.0 tok/s |
+| 63 | 310.8 ms | 202.7 tok/s |
+| 64 | 159.9 ms | 400.4 tok/s |
+
+One more request cut the step time almost in half. The reason is a threshold in MLX 0.32.5. Its GPU code for quantized expert layers has a path that groups the tokens that use the same expert, so they share one read of it. It takes that path only when there are at least 4 lookups per expert in the layer. This model has 128 experts and picks 8 per token, so that means 512 lookups, or 64 requests.
+
+The jump from 4 to 8 requests probably has a related cause. From 64 lookups up, which is 8 requests here, mlx-lm sorts them by expert. Neighbouring lookups can then use weights that were just read. That wasn't tested separately.
+
+What to do with this:
+
+- For one user, or two at once, the MoE model is the faster choice.
+- For a shared server with 4 or more requests active at once, a dense model of about 8B gives more tokens per second on this machine. It also leaves far more memory for the KV caches.
+- `mlx_lm server` decodes at most 32 requests together by default, which is below this threshold. `--decode-concurrency 64` raises the limit, but it only helps while 64 requests really are active. At 63 the gain is gone. That setting wasn't tested on the server here.
+- The threshold is a tuning choice in one version of MLX. Run `batch_speed.py` again after an upgrade.
+
+These requests were short. Long contexts add a KV cache read for each request, in both models.
+
 ## Recipe 5: make decode faster
 
-Decode reads every weight once per token, and the KV cache too. So there are three ways to speed it up. Read fewer bytes per token. Check several tokens in one read. Or make the KV cache smaller. This recipe tries all three on Qwen3-8B at 4-bit and measures each one against the plain model, on the M5, in one session. This session's plain run is the third measurement of Qwen3-8B at 4-bit in this chapter. Recipe 3 got 27.5 tok/s and Recipe 4 got 25.2, each in its own session. Compare settings only within one session.
+Decode reads every weight once per token, and the KV cache too. So there are three ways to speed it up. Read fewer bytes per token. Check several tokens in one read. Or make the KV cache smaller. This recipe tries all three on Qwen3-8B at 4-bit and measures each one against the plain model, on the M5, in one session. This session's plain run is one more measurement of Qwen3-8B at 4-bit. Recipe 3 got 27.5 tok/s, and Recipe 4 got 25.2 and then 28.4, each in its own session. Compare settings only within one session.
 
 [`decode_speed.py`](decode_speed.py) runs one setting at a time. It decodes greedily, so two runs can be compared token for token. It prints decode speed, how many tokens came from a draft model, and peak memory, split into prefill and decode. `--save` keeps the tokens of a run, and `--reference` compares a later run with it. Run it from this folder:
 
@@ -311,3 +369,5 @@ The 16 GB GPU budget hasn't been measured yet. These tables assume about 10.5 GB
 
 - Apple Machine Learning Research, [Exploring LLMs with MLX and the Neural Accelerators in the M5 GPU](https://machinelearning.apple.com/research/exploring-llms-mlx-m5).
 - Hugging Face Transformers, [Qwen3MoE model documentation](https://huggingface.co/docs/transformers/en/model_doc/qwen3_moe).
+- MLX 0.32.5, `mlx/backend/metal/quantized.cpp` (`GatherQMM::eval_gpu`).
+- mlx-lm 0.32.2, `mlx_lm/models/switch_layers.py` (`SwitchGLU`).

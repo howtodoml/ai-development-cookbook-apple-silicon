@@ -150,7 +150,7 @@ With ten users, the server can batch them. `mlx_lm server` decodes up to 32 batc
 1,200 GB/s ÷ (34.8 + 21.5) GB ≈ 21 tokens per second per user, about 213 in total
 ```
 
-These are ceilings. Chapter 02 measured 76% to 83% of the ceiling on one stream, and batching adds overhead of its own. Expect less.
+These are ceilings. Chapter 02 measured 76% to 83% of the ceiling on one stream, and batching adds overhead of its own. Expect less. They're also for a dense model. A mixture-of-experts model gains much less from batching, as [Chapter 02](../02-memory-bandwidth-and-speed/#the-same-two-models-under-load) shows.
 
 Two levers if it doesn't fit or isn't fast enough:
 
