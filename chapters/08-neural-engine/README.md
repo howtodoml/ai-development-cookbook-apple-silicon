@@ -376,10 +376,6 @@ A few things to keep in mind when you read these numbers:
 - Core AI's load took 0.3 s in session 1 and under 0.01 s in session 2. It reused the specialization it had already built.
 - Core AI's profiler shows kernel names for the CPU path only. On the GPU and Neural Engine preferences it reports only two kinds of generic event, so it can't tell you where a function ran.
 
-## Still to do
-
-- Run the same recipes on the M1 Pro.
-
 ## Sources
 
 - Apple Machine Learning Research, [Deploying Transformers on the Apple Neural Engine](https://machinelearning.apple.com/research/neural-engine-transformers).

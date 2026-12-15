@@ -4,7 +4,7 @@
 
 This is an open-source book of short, practical recipes for running, measuring, fine-tuning and converting language models on an M-series Mac. Each recipe uses tools you can install today. It gives the exact commands, the numbers measured on a real machine, and what those numbers mean.
 
-The recipes were tested on a base M5 MacBook Pro with 32 GB of memory. A 16 GB M1 Pro MacBook Pro was the second test machine. Chapter 00 lists the full software setup.
+The recipes were tested on a base M5 MacBook Pro with 32 GB of memory. Chapter 00 lists the full software setup.
 
 > This book is an independent project. It isn't affiliated with, sponsored by or endorsed by Apple Inc. Apple, Apple Silicon, Mac, MacBook Pro, macOS and Xcode are trademarks of Apple Inc., registered in the U.S. and other countries.
 
@@ -12,7 +12,7 @@ The recipes were tested on a base M5 MacBook Pro with 32 GB of memory. A 16 GB M
 
 | Chapter | What you'll do |
 |---|---|
-| [00 About this book](chapters/00-about-this-book/) | Who it's for, test machines, how to run the code |
+| [00 About this book](chapters/00-about-this-book/) | Who it's for, the test machine, how to run the code |
 | [01 Concepts](chapters/01-concepts/) | Apple Silicon, LLM architecture and quantization basics |
 | [02 Memory bandwidth and speed](chapters/02-memory-bandwidth-and-speed/) | Measure decode speed against the bandwidth ceiling, then make it faster |
 | [03 MLX and fine-tuning](chapters/03-mlx-and-fine-tuning/) | Learn MLX, then fine-tune with QLoRA and serve the result |

@@ -154,7 +154,3 @@ Load time isn't like for like either. MLX memory-maps the weights and loads them
 | PyTorch on CUDA | Large-scale training, anything that relies on the CUDA ecosystem, serving many users at once |
 | PyTorch on MPS | Running existing PyTorch code on a Mac without porting it, when the speed it gets is enough |
 | Core ML or Core AI | Shipping a model inside an iPhone, iPad or Mac app, or using the Neural Engine |
-
-## Still to do
-
-- The same comparison on the M1 Pro.

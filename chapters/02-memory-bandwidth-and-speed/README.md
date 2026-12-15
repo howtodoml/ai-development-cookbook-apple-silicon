@@ -34,7 +34,7 @@ On the M5 test machine:
 | `iogpu.wired_limit_mb` | 0, which means the macOS default |
 | GPU architecture | applegpu_g17g |
 
-Then look up your chip's memory bandwidth in Apple's specifications. The base M5 has 153 GB/s. The M1 Pro has 200 GB/s.
+Then look up your chip's memory bandwidth in Apple's specifications. The base M5 has 153 GB/s.
 
 ## Recipe 2: work out the ceiling
 
@@ -52,15 +52,14 @@ On the M5:
 
 That's the most decode can do, however fast the GPU cores are.
 
-The same sum for Qwen3-8B on the two test machines:
+The chip tier matters more than the generation. Here's the same sum for an older chip with more bandwidth, next to the M5:
 
 | | M1 Pro | M5 |
 |---|---:|---:|
-| Memory | 16 GB | 32 GB |
 | Bandwidth | 200 GB/s | 153 GB/s |
 | Decode ceiling, Qwen3-8B at 4-bit | about 43 tok/s | about 33 tok/s |
 
-The older M1 Pro should decode faster, because it has more bandwidth. The M5 should prefill faster, because of its GPU Neural Accelerators.
+By this sum, the older M1 Pro should decode faster, because it has more bandwidth. The M5 should prefill faster, because of its GPU Neural Accelerators. The M1 Pro column is calculated only. Everything measured in this chapter comes from the M5.
 
 ## Recipe 3: measure it
 
@@ -358,12 +357,7 @@ On a 32 GB Mac:
 | 32B | no | 34 GB, no | 18 GB, fits but tight |
 | 70B | no | no | 39 GB, no |
 
-The 16 GB GPU budget hasn't been measured yet. These tables assume about 10.5 GB, which is why the 8B model at 8-bit is marked tight. Recipe 1 shows how to check it on your own Mac.
-
-## Still to do
-
-- Run the same measurements on the M1 Pro. The prediction is that the M1 Pro decodes faster and the M5 prefills faster.
-- Measure the M1 Pro's GPU budget.
+The GPU budget of a 16 GB Mac is an estimate here, not a measurement. These tables assume about 10.5 GB, which is why the 8B model at 8-bit is marked tight. Recipe 1 shows how to check it on your own Mac.
 
 ## Sources
 

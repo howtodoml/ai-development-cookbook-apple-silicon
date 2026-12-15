@@ -12,26 +12,25 @@ Every recipe follows the same shape. It explains the idea, gives you something t
 
 This book is an independent project. It isn't affiliated with, sponsored by or endorsed by Apple Inc. Apple, Apple Silicon, Mac, MacBook Pro, macOS and Xcode are trademarks of Apple Inc., registered in the U.S. and other countries. Other product names belong to their owners.
 
-Numbers in this book were measured on the machines listed below. Yours will differ with the chip, the memory, the macOS version, the library versions and what else is running. Treat every figure as one measurement on one machine, not a guarantee.
+Numbers in this book were measured on the machine listed below. Yours will differ with the chip, the memory, the macOS version, the library versions and what else is running. Treat every figure as one measurement on one machine, not a guarantee.
 
 The code is provided as is, without warranty. See [LICENSE](../../LICENSE).
 
-## Test machines
+## Test machine
 
 | Machine | Chip | Memory | Memory bandwidth |
 |---|---|---|---|
-| MacBook Pro (main) | M5 | 32 GB | 153 GB/s |
-| MacBook Pro (second) | M1 Pro | 16 GB | 200 GB/s |
+| MacBook Pro | M5 | 32 GB | 153 GB/s |
 
-Unless a recipe says otherwise, its numbers come from the M5.
+This is the base M5. Every measurement in the book comes from it. Figures for other chips are calculated from published specifications, or quoted from a named source.
 
 ## Software used
 
-On the M5: macOS 27.2.1 and Xcode 27.2.
+macOS 27.2.1 and Xcode 27.2.
 
 | Environment | Contents |
 |---|---|
-| MLX | Python 3.14.7, mlx 0.32.5, mlx-lm 0.32.2, transformers 5.27.1, torch 2.15.0 |
+| MLX | Python 3.14.7, mlx 0.32.5, mlx-lm 0.32.2, transformers 5.27.1, torch 2.15.0, accelerate 1.16.0 |
 | llama.cpp | Homebrew llama.cpp 1.1.1 (build 12977); GGUF converter from llama.cpp source |
 | Core AI | coreai-torch 0.4.4, coreai-core 1.0.0, coreai-opt 0.5.0, torch 2.13.0 |
 | Core ML | coremltools 9.0, torch 2.7.0 |
