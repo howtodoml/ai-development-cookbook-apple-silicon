@@ -29,7 +29,8 @@ The model code and the weights carry across. A Hugging Face model trained in PyT
 ## What you need
 
 - The MLX environment from [Chapter 00](../00-about-this-book/), with PyTorch and transformers installed in the same venv. This run used PyTorch 2.15.0, transformers 5.27.1, MLX 0.32.5 and Python 3.14.7.
-- About 1 GB of disk for Qwen2.5-0.5B-Instruct.
+- `accelerate` in the same venv (1.16.0 here). transformers needs it to load weights straight into GPU memory.
+- About 1 GB of disk for Qwen2.5-0.5B-Instruct. The 8B recipe needs about 21 GB more, and a Mac with 32 GB of memory.
 
 ## Recipe: the same model in both frameworks
 
@@ -63,7 +64,7 @@ The results from this run are in [`results_torch.json`](results_torch.json) and 
 | Peak memory (measured differently) | 2.2 GB | 1.75 GB | |
 | Load time | 0.76 s | 0.38 s | |
 
-Two earlier runs, with a different paragraph as the prompt, also gave decode ratios of 1.34x to 1.35x.
+Two earlier runs, with a different paragraph as the prompt, also gave decode ratios of 1.34x to 1.35x. A later run with the current script gave decode speeds within 2% of the table.
 
 ## Decode: the gap is overhead, not bandwidth
 
@@ -75,17 +76,53 @@ Both read the same gigabyte. So PyTorch spends about 3.1 ms more per token on so
 
 A longer context barely changed decode in either framework: 82.5 to 80.1 tok/s for PyTorch and 111.2 to 107.7 for MLX. For this small model the KV cache is small next to the weights.
 
-## The gap shrinks as the model grows
+## Recipe: the same comparison at 8B
 
-The extra 3 ms is roughly fixed per token, while the weight read grows with the model. On an 8B model at bf16, reading about 16 GB takes over 100 ms per token at 153 GB/s. An extra 3 ms is then a few percent, not a third.
+`compare.py` takes any model with `--model`. This recipe runs Qwen3-8B three ways: PyTorch at bf16, MLX at bf16, and MLX at 4-bit, the precision you'd normally pick for it in MLX. The bf16 model is about 16 GB on disk and needs about 17.6 GB of memory to run, so it won't fit on a 16 GB Mac. The 4-bit model is about 4.6 GB.
 
-At 8B the bigger question is quantization, which this chapter didn't measure. MLX runs an 8B model at 4-bit, about 4.6 GB per token, as [Chapter 02](../02-memory-bandwidth-and-speed/) showed. A model run at bf16 reads about 16 GB per token, roughly 3.5 times the bytes. If you compare the two frameworks on a large model, compare them at the precision each will actually run at.
+```
+python compare.py torch --model Qwen/Qwen3-8B --out results_8b_torch.json
+python compare.py mlx --model Qwen/Qwen3-8B --out results_8b_mlx.json
+python compare.py mlx --model mlx-community/Qwen3-8B-4bit --out results_8b_mlx_4bit.json
+python compare.py compare results_8b_torch.json results_8b_mlx.json
+python compare.py compare results_8b_torch.json results_8b_mlx_4bit.json
+```
+
+A long run warms the machine, which can slow whatever comes next. So the three were run in two sessions, in opposite orders. Session 1 ran PyTorch first and session 2 ran it last.
+
+| | Session | PyTorch, bf16 | MLX, bf16 | MLX, 4-bit |
+|---|---|---:|---:|---:|
+| Decode, 32-token prompt | 1 | 7.6 tok/s | 8.1 tok/s | 27.7 tok/s |
+| | 2 | 7.19 tok/s | 8.06 tok/s | 27.54 tok/s |
+| Decode, 1,024-token prompt | 1 | 7.3 tok/s | 8.0 tok/s | 25.8 tok/s |
+| | 2 | 7.20 tok/s | 7.94 tok/s | 26.51 tok/s |
+| Prefill, 1,024-token prompt | 1 | 757.8 tok/s | 730.4 tok/s | 901.0 tok/s |
+| | 2 | 750.2 tok/s | 722.7 tok/s | 883.5 tok/s |
+| Peak memory (measured differently) | 2 | 17.58 GB | 17.22 GB | 5.58 GB |
+
+The result files in this folder are from session 2. Session 1 saved decode speeds to one decimal place only.
+
+### At the same precision, the decode gap shrinks
+
+At bf16, MLX's lead in decode fell from about a third on the 0.5B model to between 7% and 12% on the 8B model.
+
+The reason is the size of the weight read. At bf16 the 8B model has 16.4 GB of weights. Reading them takes at least 107 ms per token at 153 GB/s, so the ceiling is about 9.3 tok/s. In session 2, MLX reached 86% of that and PyTorch 77%. The framework's extra time is now a small part of a long token.
+
+That extra time isn't a fixed cost, though. It was about 3 ms per token on the 0.5B model, and between 8 and 15 ms on this one. Some growth is expected: Qwen3-8B has 36 layers against 24, and two more normalisation steps in each layer. These runs don't break it down any further. PyTorch's short-prompt speed also moved the most between sessions, from 7.6 to 7.19 tok/s, so treat the gap as a range.
+
+### Precision matters more than the framework
+
+MLX at 4-bit decoded 3.5 to 3.8 times faster than PyTorch at bf16. Almost all of that comes from precision. The 4-bit weights are 4.6 GB against 16.4 GB, so each token reads about 3.6 times fewer bytes. [Chapter 02](../02-memory-bandwidth-and-speed/) explains why decode speed follows the bytes.
+
+So if a comparison shows MLX several times faster than PyTorch on a large model, check the precision of each side first. Two cautions about this one: speed says nothing about quality, and a 4-bit model isn't the same model. PyTorch can run quantized models too, which wasn't tried here.
 
 ## Prefill: overhead at short prompts, compute at long ones
 
 At 32 tokens, MLX prefilled 1.61x faster. There's little maths per GPU launch, so overhead dominates.
 
 At 1,024 tokens the gap was 1.22x. Prefill is compute-bound there, and both frameworks use the same GPU maths units, so the gap narrows.
+
+On the 8B model at bf16 it closed. PyTorch prefilled the 1,024-token prompt about 4% faster than MLX, in both sessions. MLX's 4-bit copy was only about 1.2 times faster than its own bf16 copy there, though it reads 3.6 times fewer bytes. That's what compute-bound means: fewer bytes don't help much.
 
 The first run at each prompt length was slower than the rest, in both frameworks. How much slower varied between runs. In this run, the first 32-token prefill was 1,188 tok/s in PyTorch and 1,921 in MLX, against medians of 1,839 and 2,960. In an earlier run the first 1,024-token prefill was four to five times slower than the median in both. In this run it was only 10% to 20% slower. The likely cause is one-time preparation of kernels for each new shape, which Metal can cache between processes. [Chapter 03](../03-mlx-and-fine-tuning/#the-first-run-on-a-mac-is-slow) found the same kind of effect.
 
@@ -99,13 +136,15 @@ The two frameworks' bf16 kernels add numbers in different orders, so the logits 
 
 The 1,024-token prompt repeats one paragraph many times. The model is very confident about what comes next, so no near-ties come up.
 
+The 8B model at bf16 did the same: 45 of 64 tokens matched at the short prompt, and all 64 at the long one.
+
 To check a port or a conversion, compare logits within a tolerance. Don't expect the output text to match exactly.
 
 ## Two numbers not to compare
 
 Memory is measured differently on each side. PyTorch's figure is `torch.mps.driver_allocated_memory()`, which includes memory its allocator keeps in reserve. MLX's is `mx.get_peak_memory()`. These two figures don't show that MLX uses 20% less memory.
 
-Load time isn't like for like either. MLX memory-maps the weights and loads them lazily, so part of its load cost moves into the first forward pass.
+Load time isn't like for like either. MLX memory-maps the weights and loads them lazily, so part of its load cost moves into the first forward pass. PyTorch's 0.76 s is also from an earlier version of the script, which built the model on the CPU and then copied it to the GPU. The current one reads the weights straight into GPU memory, and took 1.47 s. It avoids the risk of holding a large model in memory twice.
 
 ## Which one to use
 
@@ -118,5 +157,4 @@ Load time isn't like for like either. MLX memory-maps the weights and loads them
 
 ## Still to do
 
-- The same comparison on an 8B model, at the precision each framework would run it.
 - The same comparison on the M1 Pro.
