@@ -5,7 +5,7 @@
 ## What you need
 
 - The MLX environment from [Chapter 00](../00-about-this-book/). Homebrew's Python may have `mlx` without `mlx-lm`, so use a dedicated venv.
-- About 5 GB of free disk for the model.
+- About 5 GB of free disk for Recipes 1 to 3. Recipe 4 downloads about 17 GB more, and Recipe 5 about 6.5 GB.
 
 ```
 source ~/.venvs/mlx/bin/activate

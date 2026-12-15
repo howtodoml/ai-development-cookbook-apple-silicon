@@ -129,7 +129,8 @@ A runtime needs code for linear attention to run this model at all. Check suppor
 |---|---|
 | Running on a Mac from Python or Swift, or fine-tuning | An MLX folder, from mlx-community or made with `mlx_lm convert` |
 | Running in Ollama, LM Studio or llama.cpp | GGUF |
-| Shipping inside an app, or using the Neural Engine | Core AI, or Core ML for existing apps |
+| Shipping inside an app | Core AI, or Core ML for existing apps |
+| Using the Neural Engine | Core ML for now. Core AI's Neural Engine preference wasn't honoured in [Chapter 08](../08-neural-engine/). |
 | Moving between frameworks | Hugging Face safetensors as the starting point |
 
 Avoid pickle files from sources you don't trust.

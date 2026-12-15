@@ -38,7 +38,7 @@ That gives a rough ceiling for decode speed:
 tokens per second ≈ memory bandwidth ÷ bytes of weights
 ```
 
-Real numbers come in below the ceiling. [Chapter 02](../02-memory-bandwidth-and-speed/) measures how far below.
+Real numbers come in below the ceiling. [Chapter 02](../02-memory-bandwidth-and-speed/) measures how far below. It also covers mixture-of-experts models, which read only part of their weights for each token.
 
 Two practical rules follow. To decode faster, either move more bytes per second (a chip with more bandwidth) or move fewer bytes per token (a smaller or more heavily quantized model). And for decode, the chip tier (base, Pro, Max, Ultra) matters more than the generation number, because the tier sets the bandwidth. A base M5 has less bandwidth than an older M1 Pro.
 

@@ -48,6 +48,12 @@ def kv_bytes_per_token(tc):
     return 2 * full * kv_heads * head_dim * 2
 
 
+def is_moe(tc):
+    """Config files name the expert count differently."""
+    keys = ("num_experts", "num_local_experts", "n_routed_experts")
+    return any((tc.get(k) or 0) > 1 for k in keys)
+
+
 def gpu_budget():
     try:
         import mlx.core as mx
@@ -98,6 +104,9 @@ def main():
         speed = a.bandwidth * 1e9 / total
         print(f"   {name:>6}: weights {weights / 1e9:6.1f} GB, with cache {total / 1e9:6.1f} GB,"
               f" decode ceiling {speed:5.1f} tok/s per user{fits}")
+    if is_moe(tc):
+        print("   Note: this is a mixture-of-experts model. Decode reads only some of the")
+        print("   experts per token, so the real ceiling for one user is higher than shown.")
     print("4. Quality:     run it on your own examples before you rely on it.")
 
 

@@ -7,7 +7,7 @@ All numbers come from the M5 MacBook Pro described in [Chapter 00](../00-about-t
 ## What you need
 
 - The MLX environment from [Chapter 00](../00-about-this-book/).
-- About 2 GB of free disk for the model, adapters and fused copies.
+- About 2 GB of free disk for the model, adapters and fused copies. Recipe 6 uses two 8B models, about 21 GB more.
 - A work folder outside this repository, for example `~/mlx-work/wikisql`. Models and adapters must never land in the repo.
 
 ```
@@ -273,7 +273,7 @@ The test loss is higher than the final validation loss. Both sets have only 100 
 
 ### Before and after, on one question
 
-Make a prompt file in the dataset's format. Use `printf` so the file ends exactly at `A:`, with no space and no newline. The last section of this chapter explains why that matters.
+Make a prompt file in the dataset's format. Use `printf` so the file ends exactly at `A:`, with no space and no newline. [A trailing space changes the answer](#a-trailing-space-changes-the-answer) explains why that matters.
 
 ```
 printf 'table: 1-10015132-16\ncolumns: Player, No., Nationality, Position, Years in Toronto, School/Club Team\nQ: What is the nationality of Terrence Ross?\nA:' > prompt.txt

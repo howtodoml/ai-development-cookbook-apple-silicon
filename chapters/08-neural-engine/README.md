@@ -331,7 +331,7 @@ On the Neural Engine, the token-wise part's time per token depends on the total 
 | 512 | [1, 512] | 8.204 ms | 16.02 µs |
 | 512 | [4, 128] | 8.189 ms | 15.99 µs |
 
-- Up to 256 tokens per call, the linear layers ran at about 12.7 µs a token. From 288 on, they took 21% to 29% longer per token.
+- Up to 256 tokens per call, the linear layers took 12.7 to 13.3 µs a token. From 288 on, they took 15.4 to 16.4 µs, 21% to 29% more than at 256.
 - A batch of 2 at 128 tokens is 256 tokens, so it still got the faster rate. A batch of 3 or 4 didn't. That's the drop between a batch of 2 and a batch of 4.
 - The attention core took 5.9 to 6.5 µs a token at 128 tokens, at every batch size. Batching doesn't change its cost per row, so it plays no part in the drop.
 

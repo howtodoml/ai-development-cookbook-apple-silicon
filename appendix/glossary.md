@@ -1,6 +1,6 @@
 # Glossary
 
-Terms used across the book, in alphabetical order. Entries are added as chapters are written.
+Terms used across the book, in alphabetical order.
 
 **Adapter.** The small set of trained weights that LoRA adds to a frozen model. It can be kept as a separate file or fused into the base. See [Chapter 03](../chapters/03-mlx-and-fine-tuning/).
 

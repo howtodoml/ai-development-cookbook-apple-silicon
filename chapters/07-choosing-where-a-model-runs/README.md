@@ -4,7 +4,7 @@ The earlier chapters measured what one Mac can do. This one steps back. You have
 
 There's rarely one right answer for every request. So this chapter gives you a set of questions, a way to turn the answers into a choice, two sizing recipes, a checklist for any new model, and a pattern for combining several places behind a router.
 
-The sizing figures here are calculated, not measured. They use the method from [Chapter 02](../02-memory-bandwidth-and-speed/), which measured decode at 76% to 83% of its bandwidth ceiling on the M5. Measure on the real hardware, with real prompts, before you promise anyone a number.
+The sizing figures here are calculated, not measured. They use the method from [Chapter 02](../02-memory-bandwidth-and-speed/), which measured an 8B model's decode at 76% to 86% of its bandwidth ceiling on the M5. Measure on the real hardware, with real prompts, before you promise anyone a number.
 
 ## The places a model can run
 
@@ -150,7 +150,7 @@ With ten users, the server can batch them. `mlx_lm server` decodes up to 32 batc
 1,200 GB/s ÷ (34.8 + 21.5) GB ≈ 21 tokens per second per user, about 213 in total
 ```
 
-These are ceilings. Chapter 02 measured 76% to 83% of the ceiling on one stream, and batching adds overhead of its own. Expect less. They're also for a dense model. A mixture-of-experts model gains much less from batching, as [Chapter 02](../02-memory-bandwidth-and-speed/#the-same-two-models-under-load) shows.
+These are ceilings. Chapter 02 measured 76% to 86% of the ceiling on one stream, and batching adds overhead of its own. Expect less. They're also for a dense model. A mixture-of-experts model gains much less from batching, as [Chapter 02](../02-memory-bandwidth-and-speed/#the-same-two-models-under-load) shows.
 
 Two levers if it doesn't fit or isn't fast enough:
 
@@ -204,15 +204,14 @@ When plain conversion isn't enough:
 
 ## Recipe 3: can a new model run on my Mac?
 
-You've found a model on Hugging Face. Before you plan around it, check five things, in this order:
+You've found a model on Hugging Face. Before you plan around it, check four things, in this order:
 
 1. Architecture support. Does your runtime have code for this model's architecture? A ready-made MLX or GGUF copy is a good sign, but the real test is the `model_type` in `config.json`.
 2. Licence. Some open models restrict commercial use.
-3. Memory fit. Weights plus the KV cache for your context, against what the GPU may use.
-4. Speed. Bandwidth divided by the bytes read per token.
-5. Quality on your own data. Running isn't the same as being good at your task.
+3. Fit and speed. Weights plus the KV cache for your context, against what the GPU may use. Then bandwidth divided by the bytes read per token.
+4. Quality on your own data. Running isn't the same as being good at your task.
 
-[`can_it_run.py`](can_it_run.py) does the first four. It reads the config and the model card from Hugging Face, asks mlx-lm whether it can build the model, and does the sums from Recipe 1 at 4, 8 and 16 bits. It only counts the layers that keep a KV cache, so hybrid models come out right.
+[`can_it_run.py`](can_it_run.py) does the first three. It reads the config and the model card from Hugging Face, asks mlx-lm whether it can build the model, and does the sums from Recipe 1 at 4, 8 and 16 bits. It only counts the layers that keep a KV cache, so hybrid models come out right. For a mixture-of-experts model the memory figures hold, but the speed ceiling is too low, because it counts every expert as read for every token. The script prints a note when it sees one, and [Chapter 02](../02-memory-bandwidth-and-speed/#recipe-4-a-mixture-of-experts-model) shows the right sum.
 
 ```
 python can_it_run.py Qwen/Qwen3-32B --bandwidth 153
@@ -260,7 +259,7 @@ What the two runs show:
 - Its 16-bit weights, 19.3 GB, match the 19.306 GB Chapter 05 summed from the file headers.
 - The parameter count is the whole repository. Qwen3.5-9B's config keeps the language model's settings under `text_config`, because the model has other parts too. If you only use the text part, the real weights are a little smaller.
 
-A "yes" for support means mlx-lm has code for that `model_type`. It doesn't promise that every part of the model is used, or that the output is right. Step 5 is still yours: run it on a few dozen of your own examples, at the precision you plan to ship.
+A "yes" for support means mlx-lm has code for that `model_type`. It doesn't promise that every part of the model is used, or that the output is right. Step 4 is still yours: run it on a few dozen of your own examples, at the precision you plan to ship.
 
 ## When a runtime doesn't support the model yet
 
