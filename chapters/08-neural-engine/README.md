@@ -371,7 +371,7 @@ For an embedding model, or other fixed-shape work you want on the Neural Engine,
 
 Pick the unit by what matters more. Up to 224 tokens one at a time, or 128 tokens two at a time, the Neural Engine was both faster and more efficient. For longer inputs or batches of 4 or more, the GPU gave more embeddings per second, and the Neural Engine used less than half the energy for each one. A batch of 2 gave the Neural Engine its best rate. [Where the time goes](#where-the-time-goes) explains why: keep each call at 256 tokens or fewer in total, counting every row of the batch.
 
-If you use Core AI, don't assume a preference was honoured. Read `ComputePlan` for each preference you care about. Then confirm with powermetrics: ANE power above zero during the run is the only direct evidence. Check again after each macOS or coreai-core update.
+If you use Core AI, don't assume a preference was honoured. Read `ComputePlan` for each preference you care about. Then confirm with powermetrics. Run the model over and over for 30 seconds or so, and check that ANE power rises above its idle level and agrees with the plan. Run it on the CPU only as well, for comparison, because powermetrics covers the whole Mac and other apps can use the Neural Engine too. Here the CPU-only and GPU runs averaged 0 mW of ANE power, over windows of 57 or 58 samples, so the 6.2 W in the Neural Engine runs came from the model. Check again after each macOS or coreai-core update.
 
 A few things to keep in mind when you read these numbers:
 

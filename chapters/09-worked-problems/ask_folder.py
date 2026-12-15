@@ -14,6 +14,9 @@ Run the built-in test, on chapters 00 to 08 of this book:
     python ask_folder.py ../.. --test answers --model mlx-community/Qwen3-4B-4bit
         [--search both] [--top 6] [--rewrite] [--wording plain] [--out results.json]
 
+Check the scoring itself, without a model:
+    python ask_folder.py ../.. --test scoring
+
 --top 0 skips the search and puts every passage in the prompt. --rewrite shows
 the model the folder's headings and has it put the question in the documents'
 own words before searching.
@@ -23,6 +26,7 @@ Written against mlx-lm 0.32.2. Searching by meaning also needs torch.
 
 import argparse
 import copy
+import hashlib
 import json
 import math
 import re
@@ -54,12 +58,12 @@ TEST = [
      r"24\.96 GiB|26\.8 GB|26,800,603,136"),
     ("What is the memory bandwidth of the base M5?",
      "How quickly can the laptop used here move data in and out of RAM?",
-     "153",
+     r"(?<![\d.])153(?!\.?\d)",
      "153 GB/s"),
     ("How many bits per weight does MLX 4-bit use at a group size of 32?",
      "If the blocks that share a scale shrink to 32, how much storage does each number "
      "take at 4-bit?",
-     r"\b5(\.0)?\b",
+     r"(?<![\d.])5(\.0)?(?!\.?\d)",
      r"group 32 \| 5\.0|group size of 32 would add a full bit"),
     ("How fast did Qwen3-30B-A3B decode for 32 requests at once, in total?",
      "With 32 people asking at the same time, what total speed did the larger sparse model"
@@ -68,12 +72,12 @@ TEST = [
      r"\| 32 \| 185\.0|\| 32 \| 172\.9"),
     ("How many requests does it take before MLX groups tokens that use the same expert?",
      "How busy does the server have to be before the sparse model suddenly gets faster?",
-     r"\b64\b",
+     r"(?<![\d.])64(?!\.?\d)",
      "512 lookups, or 64 requests"),
     ("Which prefill step size is suggested with a quantized KV cache?",
      "With the conversation memory compressed, reading long prompts needs more RAM. "
      "What setting fixes that?",
-     r"\b512\b|prefill-step-size",
+     r"(?<![\d.])512(?!\.?\d)",
      "--prefill-step-size 512"),
     ("How much faster did a 0.6B draft model make Qwen3-8B on the code prompt with 4 draft"
      " tokens?",
@@ -96,7 +100,7 @@ TEST = [
      "at group 64?",
      "How many test answers were still correct after merging the fine-tune back into the "
      "small 4-bit model?",
-     r"\b(0|zero|none|no)\b",
+     r"(?<![\d.])0(?!\.?\d)|\b(zero|none)\b",
      r"group 64 \| 4\.50 \| 0|group size 64 got 0|group size 64 lost"),
     ("How much faster did MLX decode than PyTorch on the 0.5B model with a 32-token "
      "prompt?",
@@ -110,16 +114,16 @@ TEST = [
      "accelerate"),
     ("How many of Qwen3.5-9B's layers keep a normal KV cache?",
      "In the hybrid 9B model, how many layers get slower and bigger as the chat grows?",
-     r"\b(8|eight)\b",
+     r"(?<![\d.])8(?!\.?\d)\b|\beight\b",
      "Only 8 (layers keep|of its 32)|8 of 32 layers|eight use full attention"),
     ("Why did most of Qwen2.5-0.5B's matrices fall back to Q5_0 in the Q4_K_M file?",
      "Why was the small model's llama.cpp file so much bigger than 4 bits should give?",
-     r"256|896|3\.5|Q5_0|hidden size|block",
+     r"256|896|3\.5 blocks|hidden size|block size|fell back",
      r"which is 3\.5 blocks"),
     ("Which repetition penalty did the GGUF file bring along?",
      "The converted model avoids repeating words from the prompt. What number in the file "
      "causes it?",
-     r"1\.1\b",
+     r"(?<![\d.])1\.1(?!\d)",
      r"penalty of 1\.1"),
     ("What does the router check first?",
      "When a request could go to several places, which concern comes before all the "
@@ -163,6 +167,35 @@ TEST = [
     (None, "Which dataset was used to fine-tune Whisper?", None, None),
     (None, "What accuracy did Qwen3-30B-A3B reach on MMLU?", None, None),
     (None, "How do you install MLX on Windows?", None, None),
+]
+
+# Ways to say that the passages don't hold the answer, besides the exact words asked for.
+REFUSAL = re.compile(
+    r"not in these documents"
+    r"|\b(documents?|passages?|text)\b.{0,20}\b(do|does)(n't| not) "
+    r"(specify|say|state|mention|contain|give|provide)"
+    r"|\b(isn't|is not) (specified|given|stated|provided|mentioned) in the", re.I)
+# A right value just after one of these is being ruled out, not given.
+RULED_OUT = re.compile(r"(\bnot|n't|\bnever|\binstead of|\brather than)\s+(\S+\s+)?$", re.I)
+
+# Answers that the scoring has to mark correctly: row in TEST, answer, right or not.
+SCORING = [
+    (5, "Use `--prefill-step-size 512`. [3]", True),
+    (5, "Use `--prefill-step-size 2048`. [3]", False),
+    (5, "Lower the prefill step size. [3]", False),
+    (5, "Use 2048 instead of 512. [3]", False),
+    (1, "The base M5 has 153 GB/s. [1]", True),
+    (1, "The bandwidth isn't 153 GB/s. [1]", False),
+    (1, "It has 1153 GB/s. [1]", False),
+    (2, "It takes 5.0 bits. [2]", True),
+    (2, "It takes 4.5 bits. [5]", False),
+    (10, "0 [1]", True),
+    (10, "There was no change: all 44 were kept. [1]", False),
+    (13, "Only 8 layers do. [1]", True),
+    (13, "All 32 do, at 0.8 GB each. [8]", False),
+    (23, "It ran on the GPU, not the Neural Engine. [1]", True),
+    (23, "It ran on the Neural Engine, not the GPU. [1]", False),
+    (17, "The documents do not specify the total. [4]", False),
 ]
 
 
@@ -351,6 +384,26 @@ def flat(text):
     return re.sub(r"[*`]", "", text)
 
 
+def refuses(text):
+    return bool(REFUSAL.search(text))
+
+
+def is_right(text, want):
+    """Does the answer give what was asked for? A pattern can't judge the rest of it."""
+    body = re.sub(r"\[\d+\]", "", flat(text))
+    return not refuses(text) and any(
+        not RULED_OUT.search(body[:m.start()]) for m in re.finditer(want, body, re.I))
+
+
+def test_scoring():
+    bad = [(TEST[row][0], text) for row, text, right in SCORING
+           if is_right(text, TEST[row][2]) != right]
+    for question, text in bad:
+        print(f"scored wrongly: {question} {text}")
+    print(f"{len(SCORING) - len(bad)} of {len(SCORING)} example answers scored correctly")
+    return not bad
+
+
 def test_search(passages):
     known = [t for t in TEST if t[3]]
     searches = {"words": WordSearch(passages), "meaning": MeaningSearch(passages)}
@@ -391,14 +444,13 @@ def test_answers(passages, model, kind, top, rewrite, wording):
         before = time.perf_counter() - start
         text, length, wait = answerer.answer(chosen, put_both_ways(question, versions))
         wait += before
-        refused = "not in these documents" in text.lower()
-        body = re.sub(r"\[\d+\]", "", flat(text))
+        refused = refuses(text)
         cited = [int(n) for n in re.findall(r"\[(\d+)\]", text) if 1 <= int(n) <= len(chosen)]
         row = {"question": question, "answer": text, "prompt_tokens": length,
                "wait_s": round(wait, 2), "refused": refused, "versions": versions}
         if want:
             row["found"] = any(re.search(evidence, flat(p["text"])) for p in chosen)
-            row["right"] = not refused and bool(re.search(want, body, re.I))
+            row["right"] = is_right(text, want)
             row["cited_right"] = any(
                 re.search(evidence, flat(chosen[n - 1]["text"])) for n in cited)
         rows.append(row)
@@ -424,7 +476,7 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder", type=Path)
     ap.add_argument("--ask")
-    ap.add_argument("--test", choices=["search", "answers"])
+    ap.add_argument("--test", choices=["search", "answers", "scoring"])
     ap.add_argument("--model")
     ap.add_argument("--search", choices=["words", "meaning", "both"], default="both")
     ap.add_argument("--top", type=int, default=6)
@@ -436,6 +488,8 @@ def main():
         ap.error("give --ask or --test")
     if args.rewrite and (args.search != "both" or not args.top):
         ap.error("--rewrite needs --search both and --top above 0")
+    if args.test == "scoring":
+        raise SystemExit(0 if test_scoring() else 1)
     if args.test != "search" and not args.model:
         ap.error("give --model")
 
@@ -445,24 +499,27 @@ def main():
     start = time.perf_counter()
     passages = read_passages(folder, skip)
     words = sum(len(p["text"].split()) for p in passages)
-    print(f"{len(passages)} passages, {words:,} words, "
+    # The same fingerprint means the same passages in the same order.
+    corpus = hashlib.sha256(json.dumps(passages).encode()).hexdigest()[:12]
+    print(f"{len(passages)} passages, {words:,} words, fingerprint {corpus}, "
           f"read in {time.perf_counter() - start:.2f} s", flush=True)
     if args.ask:
-        top = args.top or len(passages)
         answerer = Answerer(args.model)
         versions = answerer.rewrite(passages, args.ask) if args.rewrite else []
-        order = make_search(args.search, passages).rank(args.ask, *versions)[:top]
-        chosen = [passages[i] for i in order]
+        chosen = passages
+        if args.top:
+            order = make_search(args.search, passages).rank(args.ask, *versions)
+            chosen = [passages[i] for i in order[:args.top]]
         text, _, wait = answerer.answer(chosen, put_both_ways(args.ask, versions))
         print(f"\n{text}\n\nfirst token after {wait:.1f} s. Passages:")
         for n, p in enumerate(chosen, 1):
             print(f"[{n}] {p['where']}")
         return
     if args.test == "search":
-        result = test_search(passages)
+        result = {"corpus": corpus, "runs": test_search(passages)}
     else:
         result = test_answers(passages, args.model, args.search, args.top, args.rewrite,
-                              args.wording)
+                              args.wording) | {"corpus": corpus}
     if args.out:
         Path(args.out).write_text(json.dumps(result, indent=1))
 

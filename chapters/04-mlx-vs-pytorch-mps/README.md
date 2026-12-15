@@ -20,7 +20,7 @@ Neither one uses the Neural Engine. Only Core ML and Core AI reach it.
 
 On an NVIDIA machine, PyTorch talks to CUDA, and the GPU has its own memory. Data is copied over PCIe between CPU and GPU memory, and the model has to fit in the GPU's memory.
 
-On a Mac there's one memory pool. Nothing is copied, and a model can use most of the machine's RAM. The trade-off is bandwidth. An H100 has about 3.35 TB/s. The base M5 has 153 GB/s, and the M5 Ultra in the current Mac Studio about 1.2 TB/s.
+On a Mac there's one memory pool. The CPU and GPU can read the same memory, so nothing has to cross a bus, and a model can use most of the machine's RAM. Frameworks can still make copies within that pool. Building a PyTorch model on the CPU and then calling `.to("mps")` makes one, which is why [`compare.py`](compare.py) loads the weights straight into GPU memory. The trade-off is bandwidth. An H100 has about 3.35 TB/s. The base M5 has 153 GB/s, and the M5 Ultra in the current Mac Studio about 1.2 TB/s.
 
 CUDA's ecosystem is far larger, with custom kernels, FlashAttention, vLLM, DeepSpeed and multi-GPU training. MLX has `mx.fast.metal_kernel` for custom kernels and its own distributed support, but a much smaller library of ready-made pieces.
 
@@ -61,7 +61,8 @@ The results from this run are in [`results_torch.json`](results_torch.json) and 
 | Decode, 1,024-token prompt | 80.1 tok/s | 107.7 tok/s | 1.34x |
 | Same greedy tokens, 32-token prompt | first 9 of 64 | | |
 | Same greedy tokens, 1,024-token prompt | all 64 of 64 | | |
-| Peak memory (measured differently) | 2.2 GB | 1.75 GB | |
+| Driver memory, largest reading after a run | 2.2 GB | | |
+| Peak active memory | | 1.75 GB | |
 | Load time | 0.76 s | 0.38 s | |
 
 Two earlier runs, with a different paragraph as the prompt, also gave decode ratios of 1.34x to 1.35x. A later run with the current script gave decode speeds within 2% of the table.
@@ -98,7 +99,8 @@ A long run warms the machine, which can slow whatever comes next. So the three w
 | | 2 | 7.20 tok/s | 7.94 tok/s | 26.51 tok/s |
 | Prefill, 1,024-token prompt | 1 | 757.8 tok/s | 730.4 tok/s | 901.0 tok/s |
 | | 2 | 750.2 tok/s | 722.7 tok/s | 883.5 tok/s |
-| Peak memory (measured differently) | 2 | 17.58 GB | 17.22 GB | 5.58 GB |
+| Driver memory, largest reading after a run | 2 | 17.58 GB | | |
+| Peak active memory | 2 | | 17.22 GB | 5.58 GB |
 
 The result files in this folder are from session 2. Session 1 saved decode speeds to one decimal place only.
 
@@ -142,7 +144,12 @@ To check a port or a conversion, compare logits within a tolerance. Don't expect
 
 ## Two numbers not to compare
 
-Memory is measured differently on each side. PyTorch's figure is `torch.mps.driver_allocated_memory()`, which includes memory its allocator keeps in reserve. (`torch.mps.current_allocated_memory()` counts only live tensors, but it's a reading at one moment, not a peak.) MLX's is `mx.get_peak_memory()`. These two figures don't show that MLX uses 20% less memory.
+Memory is measured differently on each side, so the tables and the result files give the two figures different names.
+
+- PyTorch's is `torch.mps.driver_allocated_memory()`, read after each timed run has returned. The table shows the largest reading. It includes memory the allocator keeps in reserve, and it can miss a short peak inside a run. (`torch.mps.current_allocated_memory()` counts only live tensors, but it's also a reading at one moment.)
+- MLX's is `mx.get_peak_memory()`, reset after the model loads. It's a true peak of the memory in use, over the warm-up and every timed run.
+
+So these figures don't show that MLX uses 20% less memory.
 
 Load time isn't like for like either. MLX memory-maps the weights and loads them lazily, so part of its load cost moves into the first forward pass. PyTorch's 0.76 s is also from an earlier version of the script, which built the model on the CPU and then copied it to the GPU. The current one reads the weights straight into GPU memory, and took 1.47 s. It avoids the risk of holding a large model in memory twice.
 

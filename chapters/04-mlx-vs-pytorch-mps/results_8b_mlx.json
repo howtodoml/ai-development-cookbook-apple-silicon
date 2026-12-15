@@ -2,7 +2,7 @@
   "framework": "mlx",
   "version": "0.32.5",
   "weights_gb": 16.381,
-  "memory_note": "mx.get_peak_memory() over the whole run",
+  "memory_note": "mx.get_peak_memory(), reset after loading, so it covers the warm-up and every timed run",
   "model": "Qwen/Qwen3-8B",
   "load_s": 2.79,
   "new_tokens": 256,
@@ -171,5 +171,5 @@
       ]
     }
   },
-  "peak_memory_gb": 17.22
+  "peak_active_memory_gb": 17.22
 }

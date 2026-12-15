@@ -66,6 +66,8 @@ Here's the same attention projection, `layers.0.self_attn.q_proj`, in three copi
 
 At 4-bit, each 32-bit integer packs eight weights, so a row of 896 weights takes 112 columns. At 8-bit it packs four, so 224.
 
+That also means you can't count a quantized model's parameters by adding up its tensor shapes. This 4-bit matrix holds 802,816 weights but stores 100,352 integers. To size a quantized copy, add up the bytes. To work out what another precision would take, start from the parameter count of the original model. [`can_it_run.py`](../07-choosing-where-a-model-runs/#recipe-3-can-a-new-model-run-on-my-mac) in Chapter 07 does it that way.
+
 Each row of 896 weights splits into 14 groups of 64. That's the `group_size` in `config.json`. Each group has one scale and one bias, which is an offset. A weight is rebuilt as `scale × q + bias`.
 
 `bias`, in the singular, is something else. It's Qwen2's own attention bias, part of the model, and it stays in 16-bit.

@@ -1,8 +1,9 @@
 """Can this Hugging Face model run on this Mac?
 
-Checks, in order: architecture support in mlx-lm, licence, memory fit
-and a decode-speed ceiling. Quality on your own data is the last check,
-and only you can run it.
+Checks, in order: architecture support in mlx-lm, licence, an estimate of the
+memory it needs, and a decode-speed ceiling. The estimate covers the weights and
+the KV cache. It leaves out working memory, so it can't promise that a model
+runs. Testing that, and the quality on your own data, is up to you.
 
 Usage: python can_it_run.py <repo id> [--context 8192] [--users 1] [--bandwidth 153]
 """
@@ -12,6 +13,11 @@ import json
 from huggingface_hub import HfApi, hf_hub_download
 
 BITS = {"4-bit": 4.5, "8-bit": 8.5, "16-bit": 16}
+
+# Layer types in config files, by what they keep. Anything else is reported as unknown.
+FULL = {"full_attention", "attention"}
+SLIDING = {"sliding_attention", "window_attention"}
+FIXED = {"linear_attention", "mamba", "recurrent", "conv"}  # a small state, not counted
 
 
 def text_config(config):
@@ -31,21 +37,59 @@ def mlx_support(config):
         return f"no: {e}"
 
 
-def full_attention_layers(tc):
+def layer_kinds(tc):
+    """The attention type of every layer, as the config names it."""
     layers = tc["num_hidden_layers"]
-    if "layer_types" in tc:
-        return sum(t == "full_attention" for t in tc["layer_types"]), layers
+    if tc.get("layer_types"):
+        return tc["layer_types"]
     if "full_attention_interval" in tc:
-        return layers // tc["full_attention_interval"], layers
-    return layers, layers
+        full = layers // tc["full_attention_interval"]
+        return ["full_attention"] * full + ["linear_attention"] * (layers - full)
+    return ["full_attention"] * layers
 
 
-def kv_bytes_per_token(tc):
-    full, _ = full_attention_layers(tc)
+def tokens_kept(tc, context):
+    """How many tokens' keys and values each layer keeps. None if it can't tell."""
+    window = tc.get("sliding_window")
+    kept = []
+    for kind in layer_kinds(tc):
+        if kind in FULL:
+            kept.append(context)
+        elif kind in SLIDING and window:
+            kept.append(min(context, window))
+        elif kind in FIXED:
+            kept.append(0)
+        else:
+            kept.append(None)
+    return kept
+
+
+def kv_bytes(tc):
+    """Bytes one layer needs to keep one token, at 16 bits."""
     heads = tc["num_attention_heads"]
-    kv_heads = tc.get("num_key_value_heads", heads)
+    kv_heads = tc.get("num_key_value_heads") or heads
     head_dim = tc.get("head_dim") or tc["hidden_size"] // heads
-    return 2 * full * kv_heads * head_dim * 2
+    return 2 * kv_heads * head_dim * 2
+
+
+def cache_bytes(tc, context, users=1):
+    """KV cache in bytes, and how many layers had to be left out."""
+    kept = tokens_kept(tc, context)
+    return kv_bytes(tc) * sum(k or 0 for k in kept) * users, kept.count(None)
+
+
+def weight_sizes(info, config):
+    """(label, bytes) for each precision, or for the one a quantized copy has."""
+    if any(c.get(k) for c in (config, text_config(config))
+           for k in ("quantization", "quantization_config")):
+        # Packed weights: the tensors hold fewer numbers than the model has, so
+        # the parameter count is no use here. The size of the files is.
+        files = [f.size or 0 for f in info.siblings
+                 if f.rfilename.endswith(".safetensors") and "/" not in f.rfilename]
+        return [("stored", sum(files))] if sum(files) else []
+    if not info.safetensors:
+        return []
+    return [(name, info.safetensors.total * bits / 8) for name, bits in BITS.items()]
 
 
 def is_moe(tc):
@@ -72,9 +116,8 @@ def main():
 
     config = json.load(open(hf_hub_download(a.repo, "config.json")))
     tc = text_config(config)
-    info = HfApi().model_info(a.repo)
+    info = HfApi().model_info(a.repo, files_metadata=True)
     card = info.card_data or {}
-    params = info.safetensors.total if info.safetensors else None
 
     print(f"Model:         {a.repo}")
     print(f"model_type:    {config.get('model_type')}")
@@ -84,26 +127,39 @@ def main():
         licence = f"other ({card.get('license_name')}), read it"
     print(f"2. Licence:     {licence}")
 
-    full, layers = full_attention_layers(tc)
-    kv = kv_bytes_per_token(tc)
-    cache = kv * a.context * a.users
-    print(f"3. Fit:         {full} of {layers} layers keep a KV cache, "
-          f"{kv:,} bytes per token")
+    kinds = layer_kinds(tc)
+    cache, unknown = cache_bytes(tc, a.context, a.users)
+    print(f"3. Memory:      {sum(k in FULL for k in kinds)} of {len(kinds)} layers keep "
+          f"every token, {kv_bytes(tc):,} bytes per token in each")
+    sliding = sum(k in SLIDING for k in kinds)
+    if sliding and tc.get("sliding_window"):
+        print(f"               {sliding} layers keep the last {tc['sliding_window']:,} tokens")
     print(f"               cache for {a.users} x {a.context:,} tokens: {cache / 1e9:.2f} GB")
-    if params is None:
-        print("               parameter count not published, can't size the weights")
+    if unknown:
+        names = sorted({k for k, n in zip(kinds, tokens_kept(tc, a.context)) if n is None})
+        print(f"               PARTIAL ESTIMATE: {unknown} layers not counted ({', '.join(names)})")
+    sizes = weight_sizes(info, config)
+    if not sizes:
+        print("               weight size not published, can't go further")
         return
+    if sizes[0][0] == "stored":
+        print("               already quantized, so only the stored size is shown")
+    else:
+        print(f"               parameters: {info.safetensors.total / 1e9:.2f}B")
     budget = gpu_budget()
-    print(f"               parameters: {params / 1e9:.2f}B")
     if budget:
-        print(f"               GPU budget on this Mac: {budget / 1e9:.1f} GB")
-    for name, bits in BITS.items():
-        weights = params * bits / 8
+        print(f"               GPU budget on this Mac: {budget / 1e9:.1f} GB, a recommendation")
+    for name, weights in sizes:
         total = weights + cache
-        fits = "" if budget is None else ("  fits" if total < budget else "  doesn't fit")
         speed = a.bandwidth * 1e9 / total
-        print(f"   {name:>6}: weights {weights / 1e9:6.1f} GB, with cache {total / 1e9:6.1f} GB,"
-              f" decode ceiling {speed:5.1f} tok/s per user{fits}")
+        left = ""
+        if budget and not unknown:
+            left = f", {(budget - total) / 1e9:+6.1f} GB left"
+        print(f"   {name:>6}: weights {weights / 1e9:6.1f} GB, with cache {total / 1e9:6.1f} GB"
+              f"{left}, decode ceiling {speed:5.1f} tok/s per user")
+    if budget and not unknown:
+        print("   What's left has to cover working memory, which isn't counted. Test a long")
+        print("   prompt with every user active before you rely on it.")
     if is_moe(tc):
         print("   Note: this is a mixture-of-experts model. Decode reads only some of the")
         print("   experts per token, so the real ceiling for one user is higher than shown.")

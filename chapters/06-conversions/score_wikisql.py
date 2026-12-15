@@ -5,6 +5,10 @@ answer, and compares it with the reference SQL two ways:
   exact       - identical after trimming spaces at both ends
   normalised  - identical after also lower-casing, collapsing runs of
                 spaces and dropping a trailing semicolon
+It also counts the answers that match as a whole, with nothing after the
+first line. Both comparisons are on the text, not the meaning: lower-casing
+treats the values 'US' and 'us' as the same, and SQL doesn't. --out keeps
+each complete answer.
 
 Usage:
     python score_wikisql.py --model <path or repo> [--adapter-path <path>]
@@ -46,7 +50,8 @@ def parse_llm_runner(text):
     _, sep, rest = text.partition("Generating...\n")
     if not sep:
         raise ValueError("no 'Generating...' line")
-    answer = rest.split("Performance Summary")[0]
+    # The summary's heading starts with a clock symbol, which isn't part of the answer.
+    answer = re.split(r"\n[^\n]*Performance Summary", rest)[0]
     m = re.search(r"^Generation:\s+[\d.]+ms, (\d+) tokens", rest, re.M)
     return answer, int(m.group(1)) if m else None
 
@@ -123,7 +128,7 @@ def main():
                 finish = r.finish_reason
             return text, finish
 
-    exact = norm = stopped = 0
+    exact = norm = full = stopped = 0
     records = []
     t0 = time.perf_counter()
     for i, (prompt, ref) in enumerate(rows):
@@ -131,16 +136,18 @@ def main():
         got = text.strip().split("\n")[0].strip()
         e = got == ref
         n = normalise(got) == normalise(ref)
+        f = text.strip() == ref
         exact += e
         norm += n
+        full += f
         stopped += finish == "stop"
         records.append({"i": i, "ref": ref, "got": got, "exact": e,
-                        "normalised": n, "finish": finish})
+                        "normalised": n, "full": f, "finish": finish, "text": text})
     secs = time.perf_counter() - t0
 
     total = len(rows)
     print(f"{args.name}: exact {exact}/{total}, normalised {norm}/{total}, "
-          f"stopped by itself {stopped}/{total}, {secs:.0f} s")
+          f"whole answer exact {full}/{total}, stopped by itself {stopped}/{total}, {secs:.0f} s")
     if args.out:
         with open(args.out, "a") as f:
             for rec in records:
@@ -150,7 +157,7 @@ def main():
 def score_files(args):
     refs = [json.loads(l) for l in open(Path(args.prompts).expanduser() / "refs.jsonl")]
     out_dir = Path(args.score_dir).expanduser()
-    exact = norm = stopped = 0
+    exact = norm = full = stopped = 0
     records = []
     for r in refs:
         text = (out_dir / f"{r['i']:03d}.out").read_text()
@@ -158,15 +165,18 @@ def score_files(args):
         got = answer.strip().split("\n")[0].strip()
         e = got == r["ref"]
         n = normalise(got) == normalise(r["ref"])
+        f = answer.strip() == r["ref"]
         stop = tokens is not None and tokens < args.max_tokens
         exact += e
         norm += n
+        full += f
         stopped += stop
         records.append({"i": r["i"], "ref": r["ref"], "got": got, "exact": e,
-                        "normalised": n, "finish": "stop" if stop else "length"})
+                        "normalised": n, "full": f, "finish": "stop" if stop else "length",
+                        "text": answer})
     total = len(refs)
     print(f"{args.name}: exact {exact}/{total}, normalised {norm}/{total}, "
-          f"stopped by itself {stopped}/{total}")
+          f"whole answer exact {full}/{total}, stopped by itself {stopped}/{total}")
     if args.out:
         with open(args.out, "a") as f:
             for rec in records:

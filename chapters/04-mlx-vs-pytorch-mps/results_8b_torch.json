@@ -2,7 +2,7 @@
   "framework": "pytorch-mps",
   "version": "2.15.0",
   "weights_gb": 16.381,
-  "memory_note": "max of torch.mps.driver_allocated_memory() after each run",
+  "memory_note": "largest torch.mps.driver_allocated_memory() read after each timed run returned; includes memory the allocator keeps in reserve",
   "model": "Qwen/Qwen3-8B",
   "load_s": 6.43,
   "new_tokens": 256,
@@ -171,5 +171,5 @@
       ]
     }
   },
-  "peak_memory_gb": 17.58
+  "driver_memory_after_runs_gb": 17.58
 }

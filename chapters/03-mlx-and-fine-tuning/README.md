@@ -432,9 +432,9 @@ mlx-lm warns that the examples are being truncated. That's the point here, becau
 | 4-bit (QLoRA) | 2,048 | on | 7.10 GB | 334 tok/s |
 | 16-bit (LoRA) | 2,048 | on | 20.16 GB | 324 tok/s |
 
-- Without checkpointing, going from 1,024 to 2,048 tokens added 4.3 GB. With it, 0.9 GB.
-- Checkpointing cost 13% to 17% of the training speed.
-- 16-bit LoRA at 2,048 tokens fits a 32 GB Mac with checkpointing on. Without it, the sums give about 26 GB for a single example: 16.4 GB of weights plus the 9.9 GB that the 4-bit run used on top of its own. The GPU budget is 26.8 GB, so that run wasn't tried.
+- If long examples don't fit, try checkpointing before you shorten them. At 2,048 tokens it cut QLoRA's peak from 14.54 to 7.10 GB, about half, and training slowed from 386 to 334 tok/s, about 13%. At 1,024 tokens the cost was 17%.
+- It also flattens the growth. Going from 1,024 to 2,048 tokens added 4.3 GB without checkpointing and 0.9 GB with it.
+- 16-bit LoRA at 2,048 tokens fits a 32 GB Mac with checkpointing on. Without it, the sums give about 26 GB for a single example: 16.4 GB of weights plus the 9.9 GB that the 4-bit run used on top of its own. That's just inside the 26.8 GB GPU budget, too close to call from sums, and the run wasn't tried.
 - These runs used one example per step. A batch of 4 needs far more, so lower `--batch-size` first. `--grad-accumulation-steps` gives you the effect of a bigger batch without the memory.
 
 If your data has separate prompts and answers, look at `--mask-prompt` too. It trains on the answers only, which matters when the prompts are much longer. It doesn't work on plain text data like WikiSQL's, and it wasn't tested here.

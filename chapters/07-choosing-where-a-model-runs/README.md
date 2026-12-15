@@ -126,17 +126,17 @@ Keys and values, for every layer and KV head, at 2 bytes each:
 
 That's the worst case, with all ten users at the full 8,192 tokens at once. Plan for it anyway. The server also keeps the caches of recent prompts, up to 10 by default, so that follow-up questions are quick. Those come on top. Set `--prompt-cache-bytes` to limit them.
 
-### Step 4: total, and what fits it
+### Step 4: total, and which Mac to look at
 
 ```
 34.8 GB + 21.5 GB ≈ 56.3 GB, plus working memory
 ```
 
-The GPU can't use all of a Mac's memory. On the 32 GB test machine its budget was 78% (see Chapter 02, Recipe 1).
+Compare that with the GPU budget, the amount of memory macOS recommends the GPU stay under. On the 32 GB test machine it was 78% of RAM (see Chapter 02, Recipe 1).
 
 Watch the units here. A Mac sold with 32 GB has 32 GiB, which is 34.4 GB in the decimal units used for model sizes. Its budget is 24.96 GiB, or 26.8 GB. If larger Macs keep the 78%:
 
-| Mac | Memory | GPU budget at 78% |
+| Mac | Memory | GPU budget, if it's 78% |
 |---|---:|---:|
 | 32 GB, measured | 34.4 GB | 26.8 GB |
 | 96 GB | 103.1 GB | about 80 GB |
@@ -144,7 +144,9 @@ Watch the units here. A Mac sold with 32 GB has 32 GiB, which is 34.4 GB in the 
 
 That ratio hasn't been checked on a larger machine, so run `mx.device_info()` on the real one.
 
-The current Mac Studio comes with an M5 Max (up to 128 GB, 460 or 614 GB/s) or an M5 Ultra (96 GB and up, 1.2 TB/s). Either a 128 GB M5 Max or a 96 GB M5 Ultra holds this workload with room to spare.
+The current Mac Studio comes with an M5 Max (up to 128 GB, 460 or 614 GB/s) or an M5 Ultra (96 GB and up, 1.2 TB/s). At 78%, this workload would leave about 24 GB of the budget on a 96 GB M5 Ultra and about 51 GB on a 128 GB M5 Max, before working memory.
+
+That makes both worth testing. It doesn't prove that either one works, so do a trial run before you buy or promise anything. Send prompts of the full 8,192 tokens from ten clients at once, and record four things: peak memory, memory pressure in Activity Monitor, swap before and after (`sysctl vm.swapusage`), and the time to the first token.
 
 ### Step 5: speed
 
@@ -220,15 +222,17 @@ You've found a model on Hugging Face. Before you plan around it, check four thin
 
 1. Architecture support. Does your runtime have code for this model's architecture? A ready-made MLX or GGUF copy is a good sign, but the real test is the `model_type` in `config.json`.
 2. Licence. Some open models restrict commercial use.
-3. Fit and speed. Weights plus the KV cache for your context, against what the GPU may use. Then bandwidth divided by the bytes read per token.
+3. Memory and speed. Weights plus the KV cache for your context, against the GPU budget. Then bandwidth divided by the bytes read per token.
 4. Quality on your own data. Running isn't the same as being good at your task.
 
-[`can_it_run.py`](can_it_run.py) does the first three. It reads the config and the model card from Hugging Face, asks mlx-lm whether it can build the model, and does the sums from Recipe 1 at 4, 8 and 16 bits. It only counts the layers that keep a KV cache, so hybrid models come out right. For a mixture-of-experts model the memory figures hold, but the speed ceiling is too low, because it counts every expert as read for every token. The script prints a note when it sees one, and [Chapter 02](../02-memory-bandwidth-and-speed/#recipe-4-a-mixture-of-experts-model) shows the right sum.
+[`can_it_run.py`](can_it_run.py) does the first three. It reads the config and the model card from Hugging Face, asks mlx-lm whether it can build the model, and does the sums from Recipe 1 at 4, 8 and 16 bits. It counts each layer by what it keeps: every token for full attention, the window for sliding-window attention, and nothing for linear attention. If the config names a layer type that the script doesn't know, it says the estimate is partial and doesn't compare it with the budget. For a mixture-of-experts model the memory figures hold, but the speed ceiling is too low, because it counts every expert as read for every token. The script prints a note when it sees one, and [Chapter 02](../02-memory-bandwidth-and-speed/#recipe-4-a-mixture-of-experts-model) shows the right sum.
 
 ```
 python can_it_run.py Qwen/Qwen3-32B --bandwidth 153
 python can_it_run.py Qwen/Qwen3.5-9B --bandwidth 153
 ```
+
+Give it the original model, not a quantized copy. From the original's parameter count it can work out each precision. For a copy that's already quantized, it shows only the size of the stored files, because [packed weights can't be counted](../05-model-formats/#mlx-quantization-decoded).
 
 `--context` sets the tokens per user (default 8,192), `--users` sets how many share the machine, and `--bandwidth` is your chip's GB/s. For the support check it calls `_get_classes`, the internal helper mlx-lm 0.32.2 uses when it loads a model, so it may need a change in a later version.
 
@@ -239,13 +243,15 @@ Model:         Qwen/Qwen3-32B
 model_type:    qwen3
 1. MLX support: yes (mlx_lm.models.qwen3)
 2. Licence:     apache-2.0
-3. Fit:         64 of 64 layers keep a KV cache, 262,144 bytes per token
+3. Memory:      64 of 64 layers keep every token, 4,096 bytes per token in each
                cache for 1 x 8,192 tokens: 2.15 GB
                parameters: 32.76B
-               GPU budget on this Mac: 26.8 GB
-    4-bit: weights   18.4 GB, with cache   20.6 GB, decode ceiling   7.4 tok/s per user  fits
-    8-bit: weights   34.8 GB, with cache   37.0 GB, decode ceiling   4.1 tok/s per user  doesn't fit
-   16-bit: weights   65.5 GB, with cache   67.7 GB, decode ceiling   2.3 tok/s per user  doesn't fit
+               GPU budget on this Mac: 26.8 GB, a recommendation
+    4-bit: weights   18.4 GB, with cache   20.6 GB,   +6.2 GB left, decode ceiling   7.4 tok/s per user
+    8-bit: weights   34.8 GB, with cache   37.0 GB,  -10.2 GB left, decode ceiling   4.1 tok/s per user
+   16-bit: weights   65.5 GB, with cache   67.7 GB,  -40.9 GB left, decode ceiling   2.3 tok/s per user
+   What's left has to cover working memory, which isn't counted. Test a long
+   prompt with every user active before you rely on it.
 4. Quality:     run it on your own examples before you rely on it.
 ```
 
@@ -254,19 +260,21 @@ Model:         Qwen/Qwen3.5-9B
 model_type:    qwen3_5
 1. MLX support: yes (mlx_lm.models.qwen3_5)
 2. Licence:     apache-2.0
-3. Fit:         8 of 32 layers keep a KV cache, 32,768 bytes per token
+3. Memory:      8 of 32 layers keep every token, 4,096 bytes per token in each
                cache for 1 x 8,192 tokens: 0.27 GB
                parameters: 9.65B
-               GPU budget on this Mac: 26.8 GB
-    4-bit: weights    5.4 GB, with cache    5.7 GB, decode ceiling  26.9 tok/s per user  fits
-    8-bit: weights   10.3 GB, with cache   10.5 GB, decode ceiling  14.5 tok/s per user  fits
-   16-bit: weights   19.3 GB, with cache   19.6 GB, decode ceiling   7.8 tok/s per user  fits
+               GPU budget on this Mac: 26.8 GB, a recommendation
+    4-bit: weights    5.4 GB, with cache    5.7 GB,  +21.1 GB left, decode ceiling  26.9 tok/s per user
+    8-bit: weights   10.3 GB, with cache   10.5 GB,  +16.3 GB left, decode ceiling  14.5 tok/s per user
+   16-bit: weights   19.3 GB, with cache   19.6 GB,   +7.2 GB left, decode ceiling   7.8 tok/s per user
+   What's left has to cover working memory, which isn't counted. Test a long
+   prompt with every user active before you rely on it.
 4. Quality:     run it on your own examples before you rely on it.
 ```
 
 What the two runs show:
 
-- Qwen3-32B fits a 32 GB Mac only at 4-bit, with about 6 GB to spare. That matches the "fits but tight" in [Chapter 02](../02-memory-bandwidth-and-speed/#what-fits). Its 7.4 tok/s ceiling is slow for chat on this machine. The same model was comfortable on the larger Mac Studio in Recipe 1.
+- Qwen3-32B stays inside a 32 GB Mac's budget only at 4-bit, with about 6 GB left for working memory. At 8-bit it's about 10 GB over. That matches the "fits but tight" in [Chapter 02](../02-memory-bandwidth-and-speed/#what-fits). Its 7.4 tok/s ceiling is slow for chat on this machine. The larger Macs in Recipe 1 have room for it at 8-bit.
 - Qwen3.5-9B's cache is an eighth of Qwen3-32B's per token. Only 8 of its 32 layers keep a KV cache. The other 24 use linear attention, which keeps a small fixed-size state that the script doesn't count. [Chapter 05](../05-model-formats/#reading-the-architecture-qwen35-9b) reads this layout from the file.
 - Its 16-bit weights, 19.3 GB, match the 19.306 GB Chapter 05 summed from the file headers.
 - The parameter count is the whole repository. Qwen3.5-9B's config keeps the language model's settings under `text_config`, because the model has other parts too. If you only use the text part, the real weights are a little smaller.

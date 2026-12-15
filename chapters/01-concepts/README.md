@@ -10,7 +10,7 @@ Terms in bold are also in the [glossary](../../appendix/glossary.md).
 
 On a PC, the CPU uses system RAM and the GPU has its own VRAM. Data crosses a PCIe bus between them, and a model has to fit in VRAM to run fast.
 
-On Apple Silicon, the CPU, GPU and Neural Engine share one pool of **unified memory**. Nothing is copied between them. The GPU can use most of the machine's RAM.
+On Apple Silicon, the CPU, GPU and Neural Engine share one pool of **unified memory**. They can all read the same memory, so a model doesn't have to cross a bus to reach the GPU. Software can still make copies of its own, for example when a framework changes a tensor's layout or precision, or loads a model on the CPU first. The GPU can use most of the machine's RAM.
 
 That's why a Mac can run models that a gaming GPU can't hold. A 24 GB graphics card can't load a 40 GB model. A Mac with 64 GB of unified memory can.
 
@@ -58,11 +58,13 @@ The **KV cache** holds the attention keys and values for every token so far, so 
 
 Llama 3.1 8B has 32 layers, 8 KV heads and a head dimension of 128. At 16 bits that's 2 × 32 × 8 × 128 × 2 = 131,072 bytes, or 128 KiB per token. So 8,192 tokens of context take 1 GiB. Every new token also reads the whole cache, so decode gets a little slower as the context grows.
 
-The formula counts layers that keep a full KV cache. Some newer models mix in layers that keep a small fixed-size state instead, so count only the others. [Chapter 05](../05-model-formats/#reading-the-architecture-qwen35-9b) reads one.
+The formula counts layers that keep a full KV cache. Some newer models mix in layers that don't. Layers with linear attention keep a small fixed-size state, so leave them out. Layers with sliding-window attention keep only the most recent tokens, so count them up to the size of the window. [Chapter 05](../05-model-formats/#reading-the-architecture-qwen35-9b) reads a model of the first kind.
 
 ### How much of it the GPU can use
 
-macOS doesn't let the GPU wire all of RAM. MLX reports the limit as `max_recommended_working_set_size`. On a 32 GB M5 running macOS 27.2.1 it's 24.96 GiB, or 78% of RAM. The default changes between macOS versions, so measure it on each machine. Chapter 02 shows how.
+macOS recommends a limit for how much memory the GPU uses. Apple describes it as [an approximation](https://developer.apple.com/documentation/metal/mtldevice/recommendedmaxworkingsetsize): stay under it, and the GPU keeps its speed. MLX reports it as `max_recommended_working_set_size`, and this book calls it the GPU budget. On a 32 GB M5 running macOS 27.2.1 it's 24.96 GiB, or 78% of RAM. The default changes between macOS versions, so measure it on each machine. Chapter 02 shows how.
+
+The budget is a planning figure, not a pass mark. A model whose weights and cache come in just under it can still run short, because working memory comes on top. One that goes over it may still load, since MLX's own memory limit is set higher by default, but expect it to slow down.
 
 You can raise it with `sudo sysctl iogpu.wired_limit_mb=<MB>`, but be careful. The setting covers the whole system, and wired memory can't be swapped out. Set it close to the size of RAM, and macOS and your other apps can run short, which can freeze the Mac. Leave several GB free. Nothing in this book needs it changed.
 

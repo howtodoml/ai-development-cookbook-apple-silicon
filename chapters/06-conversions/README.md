@@ -216,7 +216,9 @@ Core AI models run in Swift, so the script can also write the prompts out for `l
 | Fused into the 4-bit base, group 64 | 4.50 | 0 | 0 |
 | `fused_fp16` re-quantized, group 64 | 4.50 | 0 | 0 |
 
-Exact match means identical after trimming spaces at the ends. The script also reports a looser match, ignoring case and spacing. It's 3 to 5 higher on the rows that scored, but it also forgives a wrong value such as `'G9'` for `'g9'`, so exact match is the figure to quote.
+Exact match means identical after trimming spaces at the ends. The script also reports a looser match, ignoring case and spacing. It's 3 to 5 higher on the rows that scored, but it also forgives a wrong value such as `'G9'` for `'g9'`, so exact match is the figure to quote. Both compare text, not meaning. Two queries that would return the same rows can still count as different.
+
+Only the first line is compared, so a right line followed by something else would still pass. The script now counts whole answers that match too, and `--out` keeps the complete text. That was added after these runs, which kept only the first line, except for Core AI's. Both of Core AI's copies score the same either way, 44 and 19. So do two MLX models from the next part that were run again to check, `fused16` (49) and `fused16_q4g64` (24). The other rows weren't rerun, but none of their exact matches ran on to the 64-token limit.
 
 Here's what the table shows:
 

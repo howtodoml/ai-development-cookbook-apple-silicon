@@ -70,7 +70,9 @@ def setup_torch(name):
 
     info = {"framework": "pytorch-mps", "version": torch.__version__,
             "weights_gb": round(weights / 1e9, 3),
-            "memory_note": "max of torch.mps.driver_allocated_memory() after each run"}
+            "memory_key": "driver_memory_after_runs_gb",
+            "memory_note": "largest torch.mps.driver_allocated_memory() read after each timed run "
+                           "returned; includes memory the allocator keeps in reserve"}
     return once, mem_gb, (lambda: None), load_s, info
 
 
@@ -106,7 +108,9 @@ def setup_mlx(name):
 
     info = {"framework": "mlx", "version": mx.__version__,
             "weights_gb": round(weights / 1e9, 3),
-            "memory_note": "mx.get_peak_memory() over the whole run"}
+            "memory_key": "peak_active_memory_gb",
+            "memory_note": "mx.get_peak_memory(), reset after loading, so it covers the warm-up "
+                           "and every timed run"}
     return once, mem_gb, mx.reset_peak_memory, load_s, info
 
 
@@ -138,10 +142,11 @@ def run(fw, name, out):
         }
         print(fw, "prompt", n, "prefill", info["runs"][str(n)]["prefill_tok_s_median"],
               "tok/s, decode", info["runs"][str(n)]["decode_tok_s_median"], "tok/s", flush=True)
-    info["peak_memory_gb"] = round(peak, 2)
+    key = info.pop("memory_key")  # the two frameworks measure different things
+    info[key] = round(peak, 2)
     with open(out, "w") as f:
         json.dump(info, f, indent=2)
-    print("peak memory", info["peak_memory_gb"], "GB, load", info["load_s"], "s, wrote", out)
+    print(key, info[key], "load", info["load_s"], "s, wrote", out)
 
 
 def leading_match(a, b):
@@ -167,9 +172,11 @@ def compare(torch_file, mlx_file):
             print(f"{label + ', prompt ' + n:28}{a:>14}{b:>12}{b / a:>15.2f}x")
         k = leading_match(t["runs"][n]["first_64_tokens"], m["runs"][n]["first_64_tokens"])
         print(f"{'same greedy tokens, prompt ' + n:28}{k:>14} of 64")
-    print(f"{'peak memory GB':28}{t['peak_memory_gb']:>14}{m['peak_memory_gb']:>12}")
+    print(f"{'driver memory after runs GB':28}{t['driver_memory_after_runs_gb']:>14}{'-':>12}")
+    print(f"{'peak active memory GB':28}{'-':>14}{m['peak_active_memory_gb']:>12}")
     print(f"{'load s':28}{t['load_s']:>14}{m['load_s']:>12}")
-    print("memory is measured differently:", t["memory_note"], "/", m["memory_note"])
+    print("PyTorch memory:", t["memory_note"])
+    print("MLX memory:", m["memory_note"])
 
 
 if __name__ == "__main__":

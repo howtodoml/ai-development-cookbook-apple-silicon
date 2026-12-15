@@ -19,7 +19,7 @@ Check the MLX version. It lives in `mlx.core`, not `mlx`:
 python -c "import mlx.core as mx; print(mx.__version__)"
 ```
 
-See how much memory the GPU may use:
+See how much memory macOS recommends for the GPU (its budget, as [Chapter 01](../01-concepts/#how-much-of-it-the-gpu-can-use) explains):
 
 ```
 python -c "import mlx.core as mx; print(mx.device_info())"
@@ -338,7 +338,7 @@ So a quantized KV cache saves memory during decode, and on this model it does li
 
 ## What fits
 
-These tables apply the sizing rule from Chapter 01. They show weights only, so leave room for the KV cache and the rest of the system.
+These tables apply the sizing rule from Chapter 01. They show weights only, so leave room for the KV cache, working memory and the rest of the system. "Fits" here means the weights leave room inside the GPU budget. It's an estimate, not a test, so try your longest prompt before you rely on it.
 
 On a 16 GB Mac:
 
