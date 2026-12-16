@@ -4,7 +4,9 @@ The Neural Engine is the Mac's power-efficient inference accelerator. It suits f
 
 This chapter exports one embedding model, bge-base-en-v1.5, to both Core AI and Core ML. It asks each one to prefer the Neural Engine, then checks what happened in three ways: the framework's own placement plan, speed, and power drawn by each unit.
 
-All numbers come from the M5 MacBook Pro described in [Chapter 00](../00-about-this-book/) (base M5, 32 GB, macOS 27.2.1).
+All numbers come from the M5 MacBook Pro described in [Chapter 00](../00-about-this-book/) (base M5, 32 GB). Sessions 1 to 7 ran on macOS 27.2.1 and session 8 on macOS 27.3.
+
+The version matters. On 27.2.1, Core AI ran on the GPU even when asked to prefer the Neural Engine. On 27.3 it uses the Neural Engine. Recipes 1 to 6 show the 27.2.1 results, and [a later section](#macos-273-core-ai-reaches-the-neural-engine) shows what changed.
 
 ## What you need
 
@@ -61,7 +63,7 @@ So the exported model takes the mask as a float16 additive mask of shape [1, 1, 
 
 ## Recipe 2: read Core AI's placement plan
 
-coreai-torch 0.4.4 has `ComputePlan` in `coreai_torch.debugging.compute_plan`. It loads a program under a set of specialization options and reports the device planned for each operation. It also records why the Neural Engine declined an operation. `export_embedder.py` prints one plan per preference:
+coreai-torch 0.4.4 has `ComputePlan` in `coreai_torch.debugging.compute_plan`. It loads a program under a set of specialization options and reports the device planned for each operation. It also records why the Neural Engine declined an operation. `export_embedder.py` prints one plan per preference. These are from macOS 27.2.1:
 
 | Preference | Operations planned on | Neural Engine |
 |---|---|---:|
@@ -193,7 +195,7 @@ A batch is filled by cycling through the four test sentences, so a batch of 8 ho
 
 ### The plans
 
-Core AI's plans didn't change. At every shape, the Neural Engine preference gave the same plan as the GPU preference, with nothing on the Neural Engine. The CPU preference was still honoured.
+On macOS 27.2.1, Core AI's plans didn't change with the shape. At every one, the Neural Engine preference gave the same plan as the GPU preference, with nothing on the Neural Engine. The CPU preference was still honoured.
 
 Core ML planned 297 operations on the Neural Engine and 7 on the CPU at every shape, under both `CPU_AND_NE` and `ALL`. The Neural Engine's share of the estimated cost grew with the shape:
 
@@ -247,7 +249,7 @@ Batching helped the GPU much more than the Neural Engine. At a batch of 8, the N
 
 The Neural Engine stayed the most efficient at every shape. It drew 5.5 to 7.7 W while the GPU paths drew 14 to 26 W. Its energy per embedding was 2.2x to 2.9x lower than Core ML on the GPU.
 
-Core AI's Neural Engine preference still wasn't honoured. ANE power was 0 mW in every Core AI window, at every shape.
+Core AI's Neural Engine preference still wasn't honoured on macOS 27.2.1. ANE power was 0 mW in every Core AI window, at every shape.
 
 The test sentences are short, so at 512 tokens most of each row is padding. [Real text at 512 tokens](#real-text-at-512-tokens), below, fills every position.
 
@@ -351,6 +353,60 @@ The jump in length is in the attention core:
 
 The probes don't show why 256 tokens is the limit. A fixed amount of on-chip memory in the Neural Engine would explain it. Apple doesn't publish how the Neural Engine is built, though, so that's a guess.
 
+## macOS 27.3: Core AI reaches the Neural Engine
+
+Everything above was measured on macOS 27.2.1. The macOS 27.3 update changed one result: when Core AI is asked to prefer the Neural Engine, it now uses it.
+
+The operating system made the difference. The day before the update, a fresh install with the same Core AI packages still planned every operation on the GPU. After it, with no change to the scripts, the plans were:
+
+| Model, prefer neural_engine | macOS 27.2.1 | macOS 27.3 |
+|---|---|---|
+| bge-base at [1, 128] | GPU 105 | Neural Engine 162, GPU 3 |
+| conv4d | GPU 19 | Neural Engine 18, GPU 1 |
+| linear3d | GPU 7 | Neural Engine 6, GPU 1 |
+
+bge-base also got a Neural Engine plan at the other four shapes below, with 3 operations left on the GPU each time. The token lookup is one of them. The default preference still picks the GPU, so you have to ask for the Neural Engine.
+
+Core ML didn't change. It planned 297 operations on the Neural Engine and 7 on the CPU, as before.
+
+### Speed and power on 27.3
+
+Session 8 repeated session 4 on macOS 27.3: the same five shapes and four settings, in one powermetrics log.
+
+| Shape | Setting | Median per call | Embeddings/s | ANE mW | Total power | Energy per embedding |
+|---|---|---:|---:|---:|---:|---:|
+| [1, 128] | Core ML `CPU_AND_NE` | 2.896 ms | 344.4 | 6,238 | 6.8 W | 19.6 mJ |
+| [1, 128] | Core AI, prefer neural_engine | 3.385 ms | 294.1 | 5,481 | 7.3 W | 24.9 mJ |
+| [1, 128] | Core ML `CPU_AND_GPU` | 3.969 ms | 249.1 | 1 | 14.3 W | 57.5 mJ |
+| [1, 128] | Core AI, prefer gpu | 3.827 ms | 260.7 | 8 | 14.8 W | 56.8 mJ |
+| [1, 256] | Core ML `CPU_AND_NE` | 5.441 ms | 183.6 | 6,924 | 7.1 W | 38.9 mJ |
+| [1, 256] | Core AI, prefer neural_engine | 6.160 ms | 162.1 | 6,202 | 7.4 W | 45.9 mJ |
+| [1, 256] | Core ML `CPU_AND_GPU` | 4.601 ms | 217.1 | 1 | 21.9 W | 101.0 mJ |
+| [1, 256] | Core AI, prefer gpu | 4.509 ms | 221.5 | 1 | 23.1 W | 104.3 mJ |
+| [1, 512] | Core ML `CPU_AND_NE` | 17.225 ms | 58.0 | 5,121 | 5.3 W | 90.7 mJ |
+| [1, 512] | Core AI, prefer neural_engine | 16.935 ms | 58.9 | 5,082 | 6.4 W | 109.1 mJ |
+| [1, 512] | Core ML `CPU_AND_GPU` | 8.067 ms | 123.7 | 8 | 25.6 W | 207.3 mJ |
+| [1, 512] | Core AI, prefer gpu | 8.053 ms | 123.0 | 8 | 25.8 W | 210.0 mJ |
+| [4, 128] | Core ML `CPU_AND_NE` | 10.513 ms | 380.4 | 6,998 | 7.2 W | 18.9 mJ |
+| [4, 128] | Core AI, prefer neural_engine | 9.521 ms | 418.9 | 7,645 | 8.8 W | 21.1 mJ |
+| [4, 128] | Core ML `CPU_AND_GPU` | 7.653 ms | 522.0 | 1 | 24.9 W | 47.7 mJ |
+| [4, 128] | Core AI, prefer gpu | 7.674 ms | 520.3 | 1 | 25.0 W | 48.1 mJ |
+| [8, 128] | Core ML `CPU_AND_NE` | 20.680 ms | 386.7 | 7,160 | 7.3 W | 18.9 mJ |
+| [8, 128] | Core AI, prefer neural_engine | 19.811 ms | 403.5 | 7,432 | 8.4 W | 20.8 mJ |
+| [8, 128] | Core ML `CPU_AND_GPU` | 14.277 ms | 557.6 | 1 | 26.0 W | 46.6 mJ |
+| [8, 128] | Core AI, prefer gpu | 14.956 ms | 526.5 | 1 | 24.5 W | 46.5 mJ |
+
+Cosine against the float32 reference was 0.99999 or better in all of these runs. The idle median for CPU and GPU together, over the 15 seconds before the first run, was 72 mW.
+
+- **The preference now saves power.** On the Neural Engine, Core AI used 1.9x to 2.3x less energy per embedding than it did on the GPU.
+- **Core ML still uses the least energy.** Core AI needed 10% to 27% more at the same shape.
+- **Speed depends on the shape.** Core ML was 17% faster at [1, 128] and 13% faster at [1, 256]. Core AI was 10% faster at [4, 128] and 4% faster at [8, 128]. At [1, 512] they were within 2%.
+- **The GPU is still faster** at 256 tokens and above, and at batches of 4 and 8, whichever framework you use.
+
+The same log held three more runs at [1, 128]. From Swift, the Neural Engine preference took 3.342 ms and 25.2 mJ, with 5,570 mW of ANE power, so the change isn't limited to Python. Core AI on the CPU took 8.218 ms. That window averaged 131 mW of ANE power, probably from something else on the Mac, which shows why one small reading isn't proof.
+
+Sessions 5 to 7 weren't repeated, so Core AI's exact crossover on the Neural Engine isn't known.
+
 ## What the numbers show
 
 When Core ML used the Neural Engine, the embedding was 1.29x faster than Core AI on the GPU. It drew 6.6 W against 15.1 W, and it used 2.9x less energy per embedding. The answer didn't change: cosine against the float32 reference was 0.99999.
@@ -359,19 +415,21 @@ The Neural Engine is not a slow, low-power option here. For this model at this s
 
 That holds beyond one sentence of 128 tokens, but not far. The GPU was faster from 256 tokens at batch 1, and from a batch of 4 at 128 tokens (Recipe 6). The Neural Engine was still the most efficient at every shape tried.
 
-Core AI's Neural Engine preference wasn't honoured. With coreai-core 1.0.0 on macOS 27.2.1, the plan put nothing on the Neural Engine, and powermetrics read 0 mW of ANE power in every Core AI window. The model ran on the GPU exactly as it did with the GPU preferred. The CPU preference was honoured. Its profiler events name BNNS kernels, one of them `arithmetic_vadd_fp16_sme2_1`, which points to the M5's SME2 matrix unit.
+Whether Core AI honours the Neural Engine preference depends on the macOS version. On 27.3 it did, at all five shapes tried. On 27.2.1 it didn't: with the same coreai-core 1.0.0, the plan put nothing on the Neural Engine, and powermetrics read 0 mW of ANE power in every Core AI window. The model ran on the GPU exactly as it did with the GPU preferred. The CPU preference was honoured. Its profiler events name BNNS kernels, one of them `arithmetic_vadd_fp16_sme2_1`, which points to the M5's SME2 matrix unit.
 
-Core ML and Core AI were given the same model, at the same shape and precision. So the difference is in Core AI's handling of the preference, not in the model or the machine. It held from both Python and Swift. This was measured on one model and one control.
+Core ML and Core AI were given the same model, at the same shape and precision. So the difference was in Core AI's handling of the preference, not in the model or the machine. It held from both Python and Swift, on one model and one control.
 
-These tests don't show why. The preference is a request, so Core AI may have judged the GPU the better choice. Its Neural Engine path may not cover these operations yet, or the preference may not reach that path at all. Core AI gave no reason in its plan, so check again with each release.
+These tests don't show why it changed. Core AI gave no reason in its 27.2.1 plans, and the change came with the operating system, not with the Python packages. An app that has to run on both versions can't count on the preference.
 
 ## Which one to use today
 
-For an embedding model, or other fixed-shape work you want on the Neural Engine, use Core ML. `CPU_AND_NE` and `ALL` gave the same placement and the same speed here.
+For an embedding model, or other fixed-shape work you want on the Neural Engine, Core ML is still the safer choice. It reached the Neural Engine on both macOS versions and used the least energy at every shape. `CPU_AND_NE` and `ALL` gave the same placement here.
+
+Core AI is now a real option if your users are on macOS 27.3 or later. It was faster than Core ML for batches of 4 and 8, for 10% to 12% more energy. Ask for the Neural Engine, because the default is the GPU.
 
 Pick the unit by what matters more. Up to 224 tokens one at a time, or 128 tokens two at a time, the Neural Engine was both faster and more efficient. For longer inputs or batches of 4 or more, the GPU gave more embeddings per second, and the Neural Engine used less than half the energy for each one. A batch of 2 gave the Neural Engine its best rate. [Where the time goes](#where-the-time-goes) explains why: keep each call at 256 tokens or fewer in total, counting every row of the batch.
 
-If you use Core AI, don't assume a preference was honoured. Read `ComputePlan` for each preference you care about. Then confirm with powermetrics. Run the model over and over for 30 seconds or so, and check that ANE power rises above its idle level and agrees with the plan. Run it on the CPU only as well, for comparison, because powermetrics covers the whole Mac and other apps can use the Neural Engine too. Here the CPU-only and GPU runs averaged 0 mW of ANE power, over windows of 57 or 58 samples, so the 6.2 W in the Neural Engine runs came from the model. Check again after each macOS or coreai-core update.
+If you use Core AI, don't assume a preference was honoured. Read `ComputePlan` for each preference you care about. Then confirm with powermetrics. Run the model over and over for 30 seconds or so, and check that ANE power rises above its idle level and agrees with the plan. Run it on the CPU only as well, for comparison, because powermetrics covers the whole Mac and other apps can use the Neural Engine too. In session 2 the CPU-only and GPU runs averaged 0 mW of ANE power, over windows of 57 or 58 samples, so the 6.2 W in the Neural Engine runs came from the model. Check again after each macOS or coreai-core update. One update was enough to reverse one of this chapter's main results.
 
 A few things to keep in mind when you read these numbers:
 

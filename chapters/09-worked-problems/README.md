@@ -374,7 +374,7 @@ Start with Apple's on-device model through the Foundation Models framework. Ther
 
 ### A model that runs all day on battery
 
-For small, fixed-shape work, use Core ML and the Neural Engine. In [Chapter 08](../08-neural-engine/#results-on-the-m5), one embedding took 19.4 mJ there and 57.0 mJ on the GPU, and the Neural Engine was faster too. Keep each call at 256 tokens or fewer in total. Don't assume Core AI will use the Neural Engine, because it didn't in those tests.
+For small, fixed-shape work, use Core ML and the Neural Engine. In [Chapter 08](../08-neural-engine/#results-on-the-m5), one embedding took 19.4 mJ there and 57.0 mJ on the GPU, and the Neural Engine was faster too. Keep each call at 256 tokens or fewer in total. Core AI can use the Neural Engine too, but only from macOS 27.3 in those tests, and it used more energy than Core ML.
 
 Then measure the whole chip. In the detection problem above, the Neural Engine drew little power itself, but a busy CPU could outweigh the saving. Battery life itself wasn't measured.
 

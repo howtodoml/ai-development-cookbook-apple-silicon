@@ -26,7 +26,7 @@ This is the base M5. Every measurement in the book comes from it. Figures for ot
 
 ## Software used
 
-macOS 27.2.1 and Xcode 27.2.
+macOS 27.2.1 and Xcode 27.2. Session 8 in Chapter 08 ran on macOS 27.3 with Xcode 27.3. A few scripts from Chapters 04 and 09 were also rerun on that version. Their answers were the same and their speeds were close. The Core AI figures in Chapter 06 weren't rerun.
 
 | Environment | Contents |
 |---|---|
@@ -81,7 +81,7 @@ Nothing here was run on an M1 to M4, or on a macOS before 27. This is what to ex
 
 - The method carries over: the sizing sums, the bandwidth ceiling, the formats, the conversions and the fine-tuning recipes. Your numbers will differ. MLX 0.32.5 has builds for macOS 14 and later.
 - Prefill will be slower. The M5 has Neural Accelerators in its GPU cores, and earlier chips don't. Decode follows your chip's memory bandwidth.
-- Everything that uses Core AI was run on macOS 27.2.1 only. The Core ML models in Chapters 08 and 09 are built for macOS 15 and later, but where each operation runs, and so the speed and power, can change with the chip and the macOS version.
+- Core AI needs macOS 27, and its behaviour has already changed once. On 27.3 it started using the Neural Engine when asked, which it didn't do on 27.2.1. [Chapter 08](../08-neural-engine/#macos-273-core-ai-reaches-the-neural-engine) has both sets of results. The Core ML models in Chapters 08 and 09 are built for macOS 15 and later, but where each operation runs, and so the speed and power, can change with the chip and the macOS version.
 - The Foundation Models features in Chapter 07 are described as of WWDC26. Check which macOS version each one needs.
 
 ## How to run the code
