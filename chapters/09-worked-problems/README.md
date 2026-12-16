@@ -366,7 +366,7 @@ The choice can flip. With 8 requests at once, the dense 8B gave 186.9 tok/s in t
 
 Try the prompt first. On the invoices above, a better prompt took one model from 62 right to 198 out of 200, with no training. Fine-tune when the problem is a format or a habit that prompting can't hold. It's cheap to try: in [Chapter 03](../03-mlx-and-fine-tuning/#recipe-2-qlora-on-wikisql), about 40 seconds of training took a 0.5B model from 0 to 44 exact answers out of 100.
 
-Then keep the adapter separate, or fuse it into the 16-bit original. Fused back into its 4-bit base, the same fine-tune scored 0. Test again after every conversion.
+Then keep the adapter separate, on the base it was trained on, or fuse it into the 16-bit original. Fused back into its 4-bit base, the same fine-tune scored 0. Test again after every conversion.
 
 ### A model inside a Mac app
 

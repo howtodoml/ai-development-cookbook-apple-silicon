@@ -310,10 +310,10 @@ python -m mlx_lm convert --hf-path fused4on16 --mlx-path fused4on16_q4g64 -q --q
 | Fused into the 16-bit base | 16 | 41 | 99 | 92 |
 | That fuse re-quantized, group 64 | 4.50 | 33 | 100 | 50 |
 
-- The adapter works on a base it wasn't trained on. It scored 42 there, against 44 on its own base.
+- The adapter works on a base it wasn't trained on. It scored 42 there, against 44 on its own base. [The other direction](#moving-an-adapter-without-fusing-it) costs much more.
 - At group 64 it now keeps 33. Fused into the 4-bit base, it kept 0. Against the separate adapter it gained 3 matches and lost 12, and all 100 answers were SQL.
 
-So training didn't make one adapter tougher than the other. What differs is the weights the change is added to.
+So the 0 wasn't the adapter's fault. It came from the weights the change was added to.
 
 [`kept.py`](kept.py) shows why. It rebuilds each adapted layer's change from the adapter. It takes that change out of the fused weight to get the base weight underneath. Then it measures how much of the change a quantized copy still carries:
 
@@ -340,6 +340,31 @@ The figures are medians over the 112 adapted tensors, except the last column, wh
 - The 16-bit-base copies still lose matches, 24 of 50 at group 64. That's ordinary rounding noise. `kept.py` also prints it: at group 64 it's about 8 times the change's own squared size. None of the change is lost.
 
 So a fine-tune trained against a quantized base shouldn't be quantized again at the same group size. Fuse it into the 16-bit original and quantize that, or keep it as a separate adapter.
+
+### Moving an adapter without fusing it
+
+A separate adapter can also be loaded on a base it wasn't trained on. This test ran both adapters on both bases, in one session on macOS 27.3. Test loss comes from the same 100 examples:
+
+```
+python score_wikisql.py --model mlx-community/Qwen2.5-0.5B-Instruct-4bit --adapter-path adapters16 --name adapter16_on_4bit
+python -m mlx_lm lora --model mlx-community/Qwen2.5-0.5B-Instruct-4bit --adapter-path adapters16 --data mlx-community/wikisql --test --batch-size 4
+```
+
+| Adapter trained on | Run on | Exact match | Stopped by itself | Test loss |
+|---|---|---:|---:|---:|
+| 4-bit base | 4-bit base | 44 | 100 | 1.550 |
+| 4-bit base | 16-bit base | 42 | 99 | 1.546 |
+| 16-bit base | 16-bit base | 50 | 100 | 1.486 |
+| 16-bit base | 4-bit base | 24 | 94 | 1.615 |
+
+The three combinations scored earlier gave the same 100 answers again.
+
+- Going from 4-bit to 16-bit cost almost nothing. The score fell by 2 and the test loss hardly moved.
+- Going from 16-bit to 4-bit cost about half the matches. It gained 3 and lost 29. All 100 answers were still SQL.
+- Keeping the adapter separate didn't help there. Fusing it and quantizing at group 64 also scored 24. The adapter arrives whole either way, but it was trained on weights that hadn't been rounded.
+- On the 4-bit base, the adapter trained there scored 44 and the other one 24. Training on the rounded weights probably let it make up for some of the rounding.
+
+So train on the base you'll run. If one adapter has to serve both, the one trained on the 4-bit base was the safer choice here. This is one training run of each, on a 0.5B model and 100 examples, so test your own.
 
 ### As GGUF
 

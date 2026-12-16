@@ -266,7 +266,7 @@ The same adapter scored 1.1585 in MLX and 1.1592 in PyTorch. Exported files hold
 
 - **Random seeds.** The same seed gives different numbers in each framework. Save the starting adapter and the batches instead.
 - **The loss, if each library uses its own.** mlx-lm counts one padding token after each short example. This script has one rule for both: real tokens only.
-- **A 4-bit base.** MLX's 4-bit weights aren't the same numbers as another library's, so an adapter trained on one sits on a slightly different model in the other. Train on the 16-bit base if the adapter has to travel. [Chapter 06](../06-conversions/#trained-on-the-16-bit-base) shows how much the base matters.
+- **A 4-bit base.** MLX's 4-bit weights aren't the same numbers as another library's, so an adapter trained on one sits on a slightly different model in the other. If both ends will run the 16-bit base, train on that. If one end will run 4-bit weights, test the adapter there first. In [Chapter 06](../06-conversions/#moving-an-adapter-without-fusing-it), an adapter trained on the 16-bit base went from 50 matches to 24 on MLX's 4-bit base, while one trained on the 4-bit base went from 44 to 42 on the 16-bit one.
 - **The position setting, sometimes.** transformers 5 writes `rope_theta` inside `rope_parameters`. mlx-lm 0.32.2's Qwen2 code looks for it at the top level and otherwise uses 1,000,000. A small Qwen2 model with a value of 10,000, saved by transformers 5.27.1, loaded without an error and gave different logits. Run `check` on any model you've saved yourself.
 
 Not tested here: PyTorch on CUDA, QLoRA, DoRA, dropout, weight decay, and learning rate schedules.

@@ -445,7 +445,7 @@ On a 32 GB Mac with short training examples:
 
 - Up to about 8B, LoRA fits, and its base is full quality.
 - At about 14B, LoRA doesn't fit. The 16-bit weights alone are about 28 GB. QLoRA's 4-bit weights are about 8 GB, which leaves plenty of room. That's an estimate, not a measurement.
-- If you'll serve the model at 4-bit, plan how the adapter gets there. On the 0.5B WikiSQL model, QLoRA's adapter scored 44 of 100 kept separate on its 4-bit base, and 0 once fused into that base and re-quantized at group 64. Fused into the 16-bit original first, it scored 33. LoRA's adapter, fused and quantized at group 64, kept 24 of its 50. [Chapter 06](../06-conversions/#why-the-base-decides-it) has the scores and the reason.
+- If you'll serve the model at 4-bit, plan how the adapter gets there. On the 0.5B WikiSQL model, QLoRA's adapter scored 44 of 100 kept separate on its 4-bit base, and 0 once fused into that base and re-quantized at group 64. Fused into the 16-bit original first, it scored 33. LoRA's adapter went from 50 on its 16-bit base to 24, both when it was fused and quantized at group 64 and when it was kept separate on the 4-bit base. [Chapter 06](../06-conversions/#why-the-base-decides-it) has the scores and the reason.
 
 ## Distributed MLX
 
