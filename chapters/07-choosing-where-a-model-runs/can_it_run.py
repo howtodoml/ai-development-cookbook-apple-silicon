@@ -8,6 +8,7 @@ runs. Testing that, and the quality on your own data, is up to you.
 Usage: python can_it_run.py <repo id> [--context 8192] [--users 1] [--bandwidth 153]
 """
 import argparse
+import copy
 import json
 
 from huggingface_hub import HfApi, hf_hub_download
@@ -18,6 +19,15 @@ BITS = {"4-bit": 4.5, "8-bit": 8.5, "16-bit": 16}
 FULL = {"full_attention", "attention"}
 SLIDING = {"sliding_attention", "window_attention"}
 FIXED = {"linear_attention", "mamba", "recurrent", "conv"}  # a small state, not counted
+
+# Settings that some configs leave out, for mlx-lm to fill in.
+DEFAULTS = ("num_attention_heads", "num_key_value_heads", "head_dim",
+            "layer_types", "sliding_window", "sliding_window_pattern")
+
+# Any of these means the layers share a cache, differ in size or compress it, as in
+# Gemma 4, Gemma 3n and DeepSeek-V3. The sums here don't cover that.
+UNEVEN = ("num_kv_shared_layers", "global_head_dim", "num_global_key_value_heads",
+          "kv_lora_rank")
 
 
 def text_config(config):
@@ -37,6 +47,30 @@ def mlx_support(config):
         return f"no: {e}"
 
 
+def fill_in(config, tc):
+    """Add the settings that the config leaves out but mlx-lm assumes."""
+    window = tc.get("sliding_window") if tc.get("use_sliding_window", True) else None
+    args = None
+    try:
+        from mlx_lm.utils import _get_classes
+        if tc is not config:
+            # A wrapper, such as gemma3, sets some of its language model's defaults.
+            outer = _get_classes(config)[1].from_dict(copy.deepcopy(config)).text_config
+            tc = outer if isinstance(outer, dict) else tc
+        args = _get_classes(tc)[1].from_dict(tc)
+        tc = tc | {k: getattr(args, k) for k in DEFAULTS
+                   if tc.get(k) is None and getattr(args, k, None)}
+        window = getattr(args, "sliding_window", None) or getattr(args, "sliding_window_size", None)
+    except Exception:
+        pass  # no mlx-lm, or it doesn't know the model: use the config as it is
+    if any(tc.get(k) or getattr(args, k, None) for k in UNEVEN):
+        return tc | {"layer_types": ["layers with uneven caches"] * tc["num_hidden_layers"]}
+    named = ("layer_types", "full_attention_interval", "sliding_window_pattern")
+    if window and not any(tc.get(k) for k in named):
+        return tc | {"layer_types": ["sliding window, layers not named"] * tc["num_hidden_layers"]}
+    return tc
+
+
 def layer_kinds(tc):
     """The attention type of every layer, as the config names it."""
     layers = tc["num_hidden_layers"]
@@ -45,6 +79,12 @@ def layer_kinds(tc):
     if "full_attention_interval" in tc:
         full = layers // tc["full_attention_interval"]
         return ["full_attention"] * full + ["linear_attention"] * (layers - full)
+    pattern = tc.get("sliding_window_pattern")
+    if tc.get("sliding_window") and pattern:
+        if isinstance(pattern, int):  # every pattern-th layer is full, as in Gemma 3
+            pattern = "L" * (pattern - 1) + "G"
+        names = {"L": "sliding_attention", "G": "full_attention"}
+        return [names.get(pattern[i % len(pattern)], "unknown") for i in range(layers)]
     return ["full_attention"] * layers
 
 
@@ -115,7 +155,7 @@ def main():
     a = p.parse_args()
 
     config = json.load(open(hf_hub_download(a.repo, "config.json")))
-    tc = text_config(config)
+    tc = fill_in(config, text_config(config))
     info = HfApi().model_info(a.repo, files_metadata=True)
     card = info.card_data or {}
 
@@ -127,6 +167,10 @@ def main():
         licence = f"other ({card.get('license_name')}), read it"
     print(f"2. Licence:     {licence}")
 
+    if not tc.get("num_attention_heads"):
+        print("3. Memory:      the config leaves out the number of attention heads, and mlx-lm "
+              "didn't fill it in, can't go further")
+        return
     kinds = layer_kinds(tc)
     cache, unknown = cache_bytes(tc, a.context, a.users)
     print(f"3. Memory:      {sum(k in FULL for k in kinds)} of {len(kinds)} layers keep "

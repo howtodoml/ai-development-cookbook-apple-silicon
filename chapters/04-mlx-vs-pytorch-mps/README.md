@@ -10,7 +10,7 @@ Both frameworks end up in Metal, Apple's GPU interface. They get there in differ
 
 PyTorch's MPS backend maps PyTorch's existing operations onto Metal Performance Shaders and Metal kernels. The programming model stays PyTorch's. Tensors belong to a device (`.to("mps")`), and execution is eager, one operation at a time.
 
-An operation with no MPS version either raises an error or, with `PYTORCH_ENABLE_MPS_FALLBACK=1`, runs on the CPU. That fallback is silent and slow.
+An operation with no MPS version either raises an error or, with `PYTORCH_ENABLE_MPS_FALLBACK=1`, runs on the CPU. That fallback is slow and easy to miss: PyTorch warns only once.
 
 MLX was built for Apple Silicon. Arrays live in unified memory, with no device to move them to. Execution is lazy, as [Chapter 03](../03-mlx-and-fine-tuning/) explains. MLX builds the computation and runs it when a value is needed, which lets it use fused kernels and launch fewer GPU jobs.
 
@@ -68,13 +68,13 @@ The results from this run are in [`results_torch.json`](results_torch.json) and 
 
 Two earlier runs, with a different paragraph as the prompt, also gave decode ratios of 1.34x to 1.35x. A later run with the current script gave decode speeds within 2% of the table. Another, from newly built environments, was 4% to 6% slower in both frameworks, with ratios of 1.35x and 1.37x. The speeds move from day to day more than the ratio does.
 
-## Decode: the gap is overhead, not bandwidth
+## Decode: same weights, different speed
 
 The model has 494M parameters. At bf16 that's about 0.99 GB of weights, and every decoded token reads all of them. At 153 GB/s that takes about 6.5 ms, so the ceiling is about 155 tok/s. That ceiling is the same for both frameworks.
 
 On the 32-token prompt, PyTorch took 12.1 ms per token, 53% of the ceiling. MLX took 9.0 ms, 72% of the ceiling.
 
-Both read the same gigabyte. So PyTorch spends about 3.1 ms more per token on something other than reading weights. The likely cause is dispatch. PyTorch is eager, so every operation in all 24 layers is launched separately from Python, through general-purpose transformers code, along with the cache bookkeeping. MLX evaluates lazily, so it can fuse steps such as RMSNorm, RoPE and attention into fewer GPU launches. This run doesn't break the 3 ms down any further.
+Both read the same weights, but PyTorch took about 3.1 ms longer per token. The likely cause is dispatch. PyTorch is eager, so every operation in all 24 layers is launched separately from Python, through general-purpose transformers code, along with the cache bookkeeping. MLX evaluates lazily, so it can fuse steps such as RMSNorm, RoPE and attention into fewer GPU launches. Different kernels may also read memory at different speeds. This run doesn't break the 3 ms down, so it can't say how much each part costs.
 
 A longer context barely changed decode in either framework: 82.5 to 80.1 tok/s for PyTorch and 111.2 to 107.7 for MLX. For this small model the KV cache is small next to the weights.
 
@@ -109,7 +109,7 @@ The result files in this folder are from session 2. Session 1 saved decode speed
 
 At bf16, MLX's lead in decode fell from about a third on the 0.5B model to between 7% and 12% on the 8B model.
 
-The reason is the size of the weight read. At bf16 the 8B model has 16.4 GB of weights. Reading them takes at least 107 ms per token at 153 GB/s, so the ceiling is about 9.3 tok/s. In session 2, MLX reached 86% of that and PyTorch 77%. The framework's extra time is now a small part of a long token.
+The likely reason is the size of the weight read. At bf16 the 8B model has 16.4 GB of weights. Reading them takes at least 107 ms per token at 153 GB/s, so the ceiling is about 9.3 tok/s. In session 2, MLX reached 86% of that and PyTorch 77%. The framework's extra time is now a small part of a long token.
 
 That extra time isn't a fixed cost, though. It was about 3 ms per token on the 0.5B model, and between 8 and 15 ms on this one. Some growth is expected: Qwen3-8B has 36 layers against 24, and two more normalisation steps in each layer. These runs don't break it down any further. PyTorch's short-prompt speed also moved the most between sessions, from 7.6 to 7.19 tok/s, so treat the gap as a range.
 
@@ -121,7 +121,7 @@ So if a comparison shows MLX several times faster than PyTorch on a large model,
 
 ## Prefill: overhead at short prompts, compute at long ones
 
-At 32 tokens, MLX prefilled 1.61x faster. There's little maths per GPU launch, so overhead dominates.
+At 32 tokens, MLX prefilled 1.61x faster. There's little maths per GPU launch, so overhead probably dominates.
 
 At 1,024 tokens the gap was 1.22x. Prefill is compute-bound there, and both frameworks use the same GPU maths units, so the gap narrows.
 
@@ -152,7 +152,7 @@ Memory is measured differently on each side, so the tables and the result files 
 
 So these figures don't show that MLX uses 20% less memory.
 
-Load time isn't like for like either. MLX memory-maps the weights and loads them lazily, so part of its load cost moves into the first forward pass. PyTorch's 0.76 s is also from an earlier version of the script, which built the model on the CPU and then copied it to the GPU. The current one reads the weights straight into GPU memory, and took 1.47 s. It avoids the risk of holding a large model in memory twice.
+Load time isn't like for like either. MLX's 0.38 s includes reading the weights: MLX is lazy, but `mlx_lm.load` evaluates every weight before it returns. PyTorch's 0.76 s is from an earlier version of the script, which built the model on the CPU and then copied it to the GPU. The current one reads the weights straight into GPU memory, and took 1.47 s. It avoids the risk of holding a large model in memory twice.
 
 ## Recipe: one LoRA run, two frameworks
 
@@ -247,7 +247,7 @@ optimizer_config:
 
 `mlx_lm lora` saves the adapter and nothing else. With `--resume-adapter-file` the weights carry on, but Adam starts again from zero, and so do the step count and the order of the data.
 
-`--drop-optimizer` repeats the second half that way. The weights ended about 10% away from the same run with its optimizer state, in both directions. The validation loss hardly changed: 1.158 against 1.159 when MLX finished, and 1.159 against 1.160 when PyTorch did. So for a short run like this one, losing the state costs little. It still means the run can't be repeated exactly. A learning rate schedule would also start again, because it depends on the step count.
+`--drop-optimizer` measures part of that. It repeats the second half with Adam restarted, but keeps the data in its original order. The weights ended about 10% away from the same run with its optimizer state, in both directions. The validation loss hardly changed: 1.158 against 1.159 when MLX finished, and 1.159 against 1.160 when PyTorch did. So for a short run like this one, losing the state costs little. It still means the run can't be repeated exactly, and a new data order would add its own change. A learning rate schedule would also start again, because it depends on the step count.
 
 ### Give the adapter to other tools
 

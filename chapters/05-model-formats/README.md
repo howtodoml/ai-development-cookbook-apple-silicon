@@ -79,7 +79,7 @@ Measured from whole files:
 - Qwen2.5-0.5B at 4-bit: 0.278 GB × 8 ÷ 494M parameters = 4.50 bits.
 - Qwen3-8B at 4-bit: 4.608 GB × 8 ÷ 8.19B parameters = 4.50 bits.
 
-The extra half bit is the 16-bit scale and 16-bit bias shared by 64 weights: 32 ÷ 64 = 0.5. A group size of 32 would add a full bit (5.0 in total) and be more accurate. A group size of 128 would add a quarter bit and be less accurate.
+The extra half bit is the 16-bit scale and 16-bit bias shared by 64 weights: 32 ÷ 64 = 0.5. A group size of 32 would add a full bit (5.0 in total) and usually be more accurate. A group size of 128 would add a quarter bit and usually be less accurate. Test it on your own task.
 
 Qwen3-8B's 4.608 GB is the figure that sets its decode ceiling on the M5. Divide 153 GB/s by 4.608 GB and you get about 33 tok/s, the ceiling [Chapter 02](../02-memory-bandwidth-and-speed/) works out.
 

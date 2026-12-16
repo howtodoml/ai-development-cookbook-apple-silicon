@@ -74,7 +74,7 @@ Terms used across the book, in alphabetical order.
 
 **Pickle.** Python's object format, used by older PyTorch `.bin` and `.pt` files. Loading one can run code.
 
-**Prefill.** The phase that reads the prompt. All prompt tokens share one pass over the weights, so it's limited by compute.
+**Prefill.** The phase that reads the prompt. Many prompt tokens share each pass over the weights, so it's mostly limited by compute. Long prompts go through in chunks.
 
 **Private Cloud Compute.** Apple's servers for larger Apple models, built so request data isn't stored. Apps reach it through the Foundation Models framework.
 

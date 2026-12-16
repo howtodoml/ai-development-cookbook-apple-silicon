@@ -80,7 +80,7 @@ Some of the packages print warnings, and these can be ignored: `FutureWarning` a
 Nothing here was run on an M1 to M4, or on a macOS before 27. This is what to expect:
 
 - The method carries over: the sizing sums, the bandwidth ceiling, the formats, the conversions and the fine-tuning recipes. Your numbers will differ. MLX 0.32.5 has builds for macOS 14 and later.
-- Prefill will be slower. The M5 has Neural Accelerators in its GPU cores, and earlier chips don't. Decode follows your chip's memory bandwidth.
+- Prefill will probably be slower on a chip of the same class. The M5 has Neural Accelerators in its GPU cores, and earlier chips don't. A Pro, Max or Ultra has more GPU cores, which can make up for some or all of that. Decode follows your chip's memory bandwidth.
 - Core AI needs macOS 27, and its behaviour has already changed once. On 27.3 it started using the Neural Engine when asked, which it didn't do on 27.2.1. [Chapter 08](../08-neural-engine/#macos-273-core-ai-reaches-the-neural-engine) has both sets of results. The Core ML models in Chapters 08 and 09 are built for macOS 15 and later, but where each operation runs, and so the speed and power, can change with the chip and the macOS version.
 - The Foundation Models features in Chapter 07 are described as of WWDC26. Check which macOS version each one needs.
 

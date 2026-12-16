@@ -103,7 +103,7 @@ To check which unit a Core AI model actually runs on, see [Chapter 08](../08-neu
 
 ## Speed
 
-Same machine, a 512-token prompt, 128 generated tokens and 5 trials each. MLX used `mlx_lm benchmark`, llama.cpp used `llama-bench` and Core AI used `llm-benchmark` (its command is in Recipe 3):
+Same machine, a 512-token prompt, 128 generated tokens and 5 trials each. MLX used `mlx_lm benchmark`, llama.cpp used `llama-bench` and Core AI used `llm-benchmark` (its command is in Recipe 3). If you're still in `~/src/coreai-models`, go back to the folder with your converted models first (`cd -`), and activate the MLX environment:
 
 ```
 python -m mlx_lm benchmark --model qwen05_mlx_q4 -p 512 -g 128 -n 5
@@ -126,7 +126,7 @@ At 16 bits the two engines are level. Both read about 0.99 GB per token, and lla
 
 At 4 bits MLX leads llama.cpp by 1.27x, but mostly because its file is smaller. Q4_K_M reads 398 MB per token and MLX reads 278 MB. [Chapter 02](../02-memory-bandwidth-and-speed/) explains why bytes read per token set decode speed.
 
-MLX and Core AI read almost exactly the same bytes, yet Core AI takes about 0.76 ms longer per token. That's per-token overhead, the same kind of gap [Chapter 04](../04-mlx-vs-pytorch-mps/) finds between MLX and PyTorch.
+MLX and Core AI read almost exactly the same bytes, yet Core AI takes about 0.76 ms longer per token. [Chapter 04](../04-mlx-vs-pytorch-mps/#decode-same-weights-different-speed) finds the same kind of gap between MLX and PyTorch. Neither test shows where the time goes.
 
 A few things to keep in mind when you read these numbers:
 
@@ -151,7 +151,7 @@ The model here is the WikiSQL QLoRA from [Chapter 03](../03-mlx-and-fine-tuning/
 SELECT Nationality FROM 1-10015132-16 WHERE Player = 'Terrence Ross'
 ```
 
-There's no MLX-to-Core AI converter. But the export tool hands its model argument to Hugging Face `from_pretrained`, and MLX's fused folder is a standard Hugging Face Qwen2 layout. So the folder path goes straight in:
+There's no MLX-to-Core AI converter. But the export tool hands its model argument to Hugging Face `from_pretrained`, and MLX's fused folder is a standard Hugging Face Qwen2 layout. So the folder path goes straight in. Run these from `~/src/coreai-models` with full paths, then use `cd -` to come back:
 
 ```
 uv run coreai.llm.export <path>/fused_fp16 --experimental --compute-precision float16 --compression none --max-context-length 4096 --output-dir <out> --output-name wikisql_coreai_fp16
@@ -242,7 +242,7 @@ Here's what the table shows:
 - Fusing into 16-bit costs nothing. `fused_fp16` gave the adapter's answer on all 100 examples. So did Core AI fp16.
 - The 8-bit copy scored the same 44, though 9 of its answers differed. It got 2 right that the 16-bit model missed and missed 2 that it got right.
 - Group size 64 lost the fine-tune completely, in both 4-bit fuses. At least 96 of each copy's 100 answers were prose, as from the base model, and none matched.
-- Group or block size 32 kept about half of it: 22 in MLX and 19 in Core AI, against 44. The single prompt made it look fully kept. The copies that failed to stop ran on with extra `AND` conditions or a repeated `A:` line.
+- Group or block size 32 scored about half as many: 22 in MLX and 19 in Core AI, against 44. The single prompt made it look fully kept. The copies that failed to stop ran on with extra `AND` conditions or a repeated `A:` line.
 - 44 out of 100 is the fine-tune's own ceiling, not a conversion loss. Its misses are wrong columns or an aggregate the reference doesn't have, such as `MIN Pick` for `Pick`.
 
 What holds now: at 8 or 16 bits the fine-tune survives in full. At about 4.5 to 5 bits, for the fine-tune trained on the 4-bit base, a group or block size of 32 keeps about half of it and a group size of 64 keeps none. Core AI's 4bit copy and MLX's group-64 copy have the same bits per weight, so bit count alone doesn't decide it. The reason is in [Why the base decides it](#why-the-base-decides-it) below.
@@ -273,10 +273,10 @@ Training had the same 2.933M trainable parameters. Validation loss went from 2.7
 - This adapter's ceiling is 50, against 44 for the one trained on the 4-bit base. That's one run of each on 100 examples, so it's a hint, not a measured gap.
 - Fusing into 16-bit kept it: 98 of 100 answers were identical, and one fewer matched.
 - The 8-bit copy scored 52. It gained 3 matches and lost 1.
-- Group 64 kept about half: 24 of 50. All 100 of its answers were SQL, and 98 stopped by themselves. Its misses were wrong columns, values or aggregates, not prose.
-- Group 32 kept 33, about two thirds.
+- Group 64 scored 24, about half of the adapter's 50. All 100 of its answers were SQL, and 98 stopped by themselves. Its misses were wrong columns, values or aggregates, not prose.
+- Group 32 scored 33, about two thirds.
 
-At the same 4.50 bits and the same group size of 64, the fine-tune trained on the 4-bit base kept none of its 44, and this one kept 24 of its 50. So group size isn't the whole story. [Why the base decides it](#why-the-base-decides-it) shows what is.
+At the same 4.50 bits and the same group size of 64, the fine-tune trained on the 4-bit base went from 44 to 0, and this one went from 50 to 24. So group size isn't the whole story. [Why the base decides it](#why-the-base-decides-it) shows what is.
 
 ### A few layers at 6 bits
 
@@ -311,7 +311,7 @@ python -m mlx_lm convert --hf-path fused4on16 --mlx-path fused4on16_q4g64 -q --q
 | That fuse re-quantized, group 64 | 4.50 | 33 | 100 | 50 |
 
 - The adapter works on a base it wasn't trained on. It scored 42 there, against 44 on its own base. [The other direction](#moving-an-adapter-without-fusing-it) costs much more.
-- At group 64 it now keeps 33. Fused into the 4-bit base, it kept 0. Against the separate adapter it gained 3 matches and lost 12, and all 100 answers were SQL.
+- At group 64 it now scores 33. Fused into the 4-bit base, it scored 0. Against the separate adapter it gained 3 matches and lost 12, and all 100 answers were SQL.
 
 So the 0 wasn't the adapter's fault. It came from the weights the change was added to.
 
@@ -331,13 +331,13 @@ The figures are medians over the 112 adapted tensors, except the last column, wh
 | 16-bit base (`fused16`) | group 32 | 0.128 | 0.305 | 100.0% |
 | 16-bit base (`fused4on16`) | group 64 | 0.110 | 0.303 | 100.1% |
 
-"Change kept" projects the quantized copy's difference from the base onto the change. Rounding noise can push it a little over 100%.
+"Change kept" projects the quantized copy's difference from the base onto the change. Rounding noise can push it a little over 100%. It's a total over a whole tensor: 100% means the change is all there on average, not that every weight moved by the right amount.
 
 - Both changes are the same size: about a tenth of a step. Training on the 16-bit base didn't make it bigger.
 - A weight from the 4-bit base already sits on a 4-bit grid with group size 64. Add a tenth of a step, round to that grid again, and most weights go straight back to their old value. Re-quantizing finds a grid close to the old one but not the same. That's why 14% of the codes moved in the snapback test, and why about a fifth of the change still gets through. So the snapback guess was right. Comparing codes one for one just couldn't show it.
 - A weight from the 16-bit base can lie anywhere between grid points. That's what 0.30 steps off means: about what evenly spread values give. A tenth of a step pushes some of those weights over a rounding boundary and leaves the rest alone. Across a whole tensor, the change comes through in full on average.
-- Group 32 puts the 4-bit base on a different grid, about halfway to evenly spread. Two thirds of the change gets through, which fits 22 of 44. Core AI's 4-bit copy uses a block size of 32, so it probably keeps its 19 for the same reason. `kept.py` can't read that format, so this wasn't measured.
-- The 16-bit-base copies still lose matches, 24 of 50 at group 64. That's ordinary rounding noise. `kept.py` also prints it: at group 64 it's about 8 times the change's own squared size. None of the change is lost.
+- Group 32 puts the 4-bit base on a different grid, about halfway to evenly spread. Two thirds of the change gets through, which fits 22 of 44. Core AI's 4-bit copy uses a block size of 32, so it probably gets its 19 for the same reason. `kept.py` can't read that format, so this wasn't measured.
+- The 16-bit-base copies still lose matches: 24 against 50 at group 64. That's ordinary rounding noise. `kept.py` also prints it: at group 64 it's about 8 times the change's own squared size. So the change is there on average, under a lot of noise.
 
 So a fine-tune trained against a quantized base shouldn't be quantized again at the same group size. Fuse it into the 16-bit original and quantize that, or keep it as a separate adapter.
 
@@ -361,14 +361,14 @@ The three combinations scored earlier gave the same 100 answers again.
 
 - Going from 4-bit to 16-bit cost almost nothing. The score fell by 2 and the test loss hardly moved.
 - Going from 16-bit to 4-bit cost about half the matches. It gained 3 and lost 29. All 100 answers were still SQL.
-- Keeping the adapter separate didn't help there. Fusing it and quantizing at group 64 also scored 24. The adapter arrives whole either way, but it was trained on weights that hadn't been rounded.
+- Keeping the adapter separate didn't help there. Fusing it and quantizing at group 64 also scored 24. A separate adapter isn't rounded at all, so rounding the base was enough to lose the matches. This adapter was trained on weights that hadn't been rounded.
 - On the 4-bit base, the adapter trained there scored 44 and the other one 24. Training on the rounded weights probably let it make up for some of the rounding.
 
 So train on the base you'll run. If one adapter has to serve both, the one trained on the 4-bit base was the safer choice here. This is one training run of each, on a 0.5B model and 100 examples, so test your own.
 
 ### As GGUF
 
-The fine-tune trained on the 16-bit base also goes through Recipe 2. The converter needs one change first. `mlx_lm fuse` saved the tokenizer settings in the transformers 5 layout, with a list under `extra_special_tokens`. The converter's environment has transformers 4.57.6, which expects that list under `additional_special_tokens` and fails on it. A side folder fixes this without touching `fused16`. It links to `fused16`'s files and holds a copy of `tokenizer_config.json` with the key renamed:
+The fine-tune trained on the 16-bit base also goes through Recipe 2. The converter needs one change first. `mlx_lm fuse` saved the tokenizer settings in the transformers 5 layout, with a list under `extra_special_tokens`. The converter's environment has transformers 4.57.6, which expects that list under `additional_special_tokens` and fails on it. A side folder fixes this without touching `fused16`. It links to `fused16`'s files and holds a copy of `tokenizer_config.json` with the key renamed. The first block needs the `gguf` environment:
 
 ```
 mkdir -p fused16_hf
@@ -380,7 +380,7 @@ llama-quantize fused16_f16.gguf fused16_q4_k_m.gguf Q4_K_M
 
 The F16 file holds `fused16`'s weights cast to float16, bit for bit the same as MLX's own float16 cast. The Q4_K_M file is 397,807,584 bytes, or 6.44 bits per weight, with the same fallbacks as in Recipe 2.
 
-`score_wikisql.py` scores a GGUF file through `llama-server`. It sends each prompt unchanged to the server's `/completion` endpoint and decodes greedily:
+`score_wikisql.py` scores a GGUF file through `llama-server`. It sends each prompt unchanged to the server's `/completion` endpoint and decodes greedily. The server keeps its terminal busy, so run the script in a second one, with the `mlx` environment active:
 
 ```
 llama-server -m fused16_q4_k_m.gguf --port 8091 -np 1 -c 4096
@@ -393,6 +393,6 @@ python score_wikisql.py --llama-server http://127.0.0.1:8091 --name gguf16_q4_k_
 | GGUF Q4_K_M | 6.44 | 48 | 100 | 81 |
 
 - The F16 file gave the same 100 answers as `fused16` cast to float16 in MLX. That cast alone changes 10 answers from the bfloat16 `fused16`, and scores 51 against 49. So llama.cpp added no change of its own at 16 bits.
-- Q4_K_M kept 48 of the adapter's 50. It gained 2 matches and lost 4. That's the best of the 4-bit copies here, but it also has the most bits: 6.44, against 5.00 for group 32 and 4.50 for group 64. So it doesn't show that K-quants beat MLX's groups at the same size.
+- Q4_K_M scored 48, against the adapter's 50. It lost 4 of those matches and gained 2 new ones. That's the best of the 4-bit copies here, but it also has the most bits: 6.44, against 5.00 for group 32 and 4.50 for group 64. So it doesn't show that K-quants beat MLX's groups at the same size.
 
 The first run scored 44 at F16 and 42 at Q4_K_M, and 28 of the F16 answers differed from `fused16`. The weights and the prompt tokens matched. Along the same tokens, the two engines' probabilities agreed to within 0.004 on the prompts checked. The difference was in sampling. The converter copies `generation_config.json` into the GGUF file as `general.sampling.*` settings. For this model they are temperature 0.7, top-p 0.8, top-k 20 and a repetition penalty of 1.1. llama.cpp applies them to any setting a request leaves out. That first request set temperature and top-k, but not the penalty, so every token already in the prompt was marked down. The answers copy column names from the prompt, so `SELECT Pick` became `SELECT MIN Pick` and `Format` became `Formats`. The MLX runs don't apply these settings. The script now sends `repeat_penalty` as 1.0. On the command line, `--repeat-penalty 1.0` does the same.

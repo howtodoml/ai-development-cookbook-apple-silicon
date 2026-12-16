@@ -28,7 +28,7 @@ On the M5, each GPU core also has a Neural Accelerator for matrix multiplication
 
 Running a language model has two phases.
 
-**Prefill** reads the prompt. All the prompt tokens go through the model together, so they share one pass over the weights. There's a lot of math for each byte read, so prefill is limited by compute.
+**Prefill** reads the prompt. The prompt tokens go through the model together, or in large chunks if the prompt is long, so many tokens share each pass over the weights. There's a lot of math for each byte read, so prefill is limited by compute.
 
 **Decode** makes the answer one token at a time. Each new token needs a full pass over every weight. Each weight only gets a multiply and an add, so the GPU cores spend most of their time waiting for memory. Decode is limited by **memory bandwidth**.
 

@@ -37,7 +37,7 @@ python ask_folder.py ../.. --test search
 python ask_folder.py ../.. --test answers --model mlx-community/Qwen3.6-35B-A3B-4bit --top 12
 ```
 
-The book has grown since, and that moves the results. On a later version, with 245 passages, word search on the plain wording found 14 in the first 12 instead of 16, and no code had changed. To repeat the runs here, check out the old text beside the new and test on that:
+The book has grown since, and that moves the results. Two questions now have a second right answer, because Chapter 08 also covers Core AI on macOS 27.3: which unit Core AI used, and where the GPU overtakes. The answer key fits only the old text. On a later version, with 245 passages, word search on the plain wording found 14 in the first 12 instead of 16, and no code had changed. To repeat the runs here, check out the old text beside the new and test on that:
 
 ```
 git worktree add ../../../cookbook-f27424c f27424c
@@ -160,7 +160,7 @@ Ten tasks, run once, is a check and not a benchmark. The gap between 2 and 9 is 
 
 - On a 32 GB Mac, start with Qwen3.6-35B-A3B. It wrote the best code here and decoded fastest. With files of about 500 lines, rereading after an edit costs 3 to 4 seconds.
 - If you work in files of thousands of lines and ask between small edits, Qwen3-Coder-30B-A3B will feel much quicker: 0.7 s against 18.5 s.
-- Don't expect an 8B model to write careful code. Use it for questions and small edits.
+- Don't count on Qwen3-8B for careful code. With thinking off, it passed 2 of the 10 tasks. Keep it for questions and small edits.
 - Send the function you're working on, not the whole file, when that's enough. It's the largest saving with any model.
 - Put what changes last. If your plug-in lets you choose the order, keep instructions and reference files first and the file you're editing at the end.
 - Limit what the server remembers. By default it keeps up to 10 saved prompts, whatever their size. For the Coder model, one chat about the large file takes about 2 GB. The script sets `--prompt-cache-bytes 6GB`, which leaves room on a 32 GB Mac.
@@ -208,7 +208,7 @@ The second prompt and the final checks were written after looking at mistakes on
 
 | Model, 4-bit | Prompt | Fully right | Sent to a person | Wrong but passed | Records per hour |
 |---|---|---:|---:|---:|---:|
-| Qwen3-0.6B | fill | 29 | 166 | 5 | 17,758 |
+| Qwen3-0.6B | fill | 29 | 167 | 4 | 17,758 |
 | Qwen3-0.6B | copy | 94 | 95 | 11 | 18,767 |
 | Qwen3-4B | fill | 62 | 138 | 0 | 6,961 |
 | Qwen3-4B | copy | 198 | 2 | 0 | 7,727 |
@@ -337,7 +337,7 @@ The top speeds come from session 1 and everything at 150 frames/s from session 2
 
 ### Recommendation
 
-- Start with S at 640 × 384 on the GPU. It has the better accuracy, twice the speed it needs, and no dropped frames in five minutes.
+- Start with S at 640 × 384 on the GPU. It has twice the speed it needs, and it dropped no frames in five minutes. S also has the better published accuracy, but that was measured on square images, so check the wide shape on your own.
 - If the GPU is busy with something else, or the Mac runs on battery, use Tiny at 416 × 256 on the Neural Engine. It has 2.7 times the speed it needs and drew the least power. Give it a buffer longer than three frames if none may be lost.
 - Match the model's input to the shape of your camera before you try a smaller model. It's free speed.
 - Leave room. In these runs, every setting with a top speed of at least 1.4 times the camera's rate kept 99% of its delays under 9 ms. Measure the slowest 1% of delays, not the average.
@@ -360,7 +360,7 @@ Use a mixture-of-experts model of about 30B at 4-bit, if you have 32 GB. For one
 
 ### One Mac for a small team
 
-The choice can flip. With 8 requests at once, the dense 8B gave 186.9 tok/s in total and the 30B mixture-of-experts model 133.5. With 32, it was 495.0 against 185.0. But the problems above show that an 8B model makes more mistakes on hard work. So pick by the task first. If a small model does it well, as the 4B model did with invoices, batching makes one Mac go a long way. If it doesn't, plan for a bigger Mac, and size it with [Chapter 07](../07-choosing-where-a-model-runs/#recipe-1-size-a-shared-mac-for-a-team). Either way, put sign-in and access control in front of `mlx_lm server`.
+The choice can flip. With 8 requests at once, the dense 8B gave 186.9 tok/s in total and the 30B mixture-of-experts model 133.5. With 32, it was 495.0 against 185.0. But the 8B model above failed far more of the coding tasks than the larger ones did. So pick by the task first. If a small model does it well, as the 4B model did with invoices, batching makes one Mac go a long way. If it doesn't, plan for a bigger Mac, and size it with [Chapter 07](../07-choosing-where-a-model-runs/#recipe-1-size-a-shared-mac-for-a-team). Either way, put sign-in and access control in front of `mlx_lm server`.
 
 ### Fine-tuning on your own data
 
@@ -380,7 +380,7 @@ Then measure the whole chip. In the detection problem above, the Neural Engine d
 
 ### Building on a Mac, deploying to NVIDIA servers
 
-Stay in PyTorch, and use its MPS backend on the Mac. The same code then runs on both. MLX's lead in decode was about a third on a 0.5B model but only 7% to 12% on an 8B model at the same precision ([Chapter 04](../04-mlx-vs-pytorch-mps/#recipe-the-same-comparison-at-8b)), so a second codebase rarely pays for itself. Two things to watch: operations that fall back to the CPU without telling you, and outputs that differ in the last digits. Compare logits within a tolerance, not text. And do the speed tests on the server's own hardware, because a Mac can't predict them.
+Stay in PyTorch, and use its MPS backend on the Mac. The same code then runs on both. MLX's lead in decode was about a third on a 0.5B model but only 7% to 12% on an 8B model at the same precision ([Chapter 04](../04-mlx-vs-pytorch-mps/#recipe-the-same-comparison-at-8b)), so a second codebase rarely pays for itself. Two things to watch: operations that fall back to the CPU, which PyTorch warns about only once, and outputs that differ in the last digits. Compare logits within a tolerance, not text. And do the speed tests on the server's own hardware, because a Mac can't predict them.
 
 ### When a Mac is the wrong tool
 

@@ -164,9 +164,8 @@ let main = try model.loadFunction(named: "main")
 It reads the same `.aimodel` and the same saved inputs, and prints its timed window in the same format. Build it once, then run it:
 
 ```
-cd swift-runner
-swift build -c release
-.build/release/RunEmbedder ~/ne neural_engine 30
+swift build -c release --package-path swift-runner
+swift-runner/.build/release/RunEmbedder ~/ne neural_engine 30
 ```
 
 Session 3 ran it under the GPU and Neural Engine preferences, with Core ML `CPU_AND_NE` as a control, in one powermetrics log:
@@ -278,7 +277,7 @@ Session 5 looked for the crossover. It timed nine shapes in one powermetrics log
 | [16, 128] | Core ML `CPU_AND_NE` | 41.501 ms | 385.2 | 7,189 | 7.4 W | 19.3 mJ |
 | [16, 128] | Core ML `CPU_AND_GPU` | 27.864 ms | 569.7 | 0 | 25.2 W | 44.2 mJ |
 
-The four shapes that session 4 also ran came out within 0.2% of it. The idle median for CPU and GPU together, over the 15 seconds before the first run, was 95 mW.
+The four shapes that session 4 also ran came out within 0.2% of it on the Neural Engine and 0.4% on the GPU. The idle median for CPU and GPU together, over the 15 seconds before the first run, was 95 mW.
 
 By length, the crossover sits between 224 and 256 tokens. Up to 224 tokens, the Neural Engine was faster than the GPU. From 224 to 256 its time per call jumped 32%, while the GPU's barely moved. At 256 the GPU was ahead.
 
@@ -322,7 +321,7 @@ source ~/.venvs/coreml/bin/activate
 python ne_probe.py --dir ~/ne_probe
 ```
 
-Every probe was planned entirely on the Neural Engine under `CPU_AND_NE`, and entirely on the GPU under `CPU_AND_GPU`, at every shape. The `full` probe leaves out the embedding step and the pooling. Even so, it came within 5% of the whole model under `CPU_AND_NE`: 3.935 ms against 4.133 at [1, 224], 5.397 against 5.446 at [1, 256], and 4.326 against 4.328 at [2, 128].
+Every probe was planned entirely on the Neural Engine under `CPU_AND_NE`, and entirely on the GPU under `CPU_AND_GPU`, at every shape. The `full` probe leaves out the embedding step, the padding mask and the pooling. Even so, it came within 5% of the whole model under `CPU_AND_NE`: 3.935 ms against 4.133 at [1, 224], 5.397 against 5.446 at [1, 256], and 4.326 against 4.328 at [2, 128].
 
 On the Neural Engine, the token-wise part's time per token depends on the total tokens in a call. It doesn't matter whether they come from a longer sequence or a bigger batch:
 
@@ -351,7 +350,7 @@ The jump in length is in the attention core:
 
 - The attention core's work grows with the square of the length, so it does 31% more from 224 to 256 tokens. Its time grew 50%.
 - From 128 to 512 tokens, the attention core's time per token on the Neural Engine grew 2.9x, from 5.87 to 16.83 µs. On the GPU it fell, from 6.08 to 2.78 µs. Attention is where the Neural Engine falls behind at long inputs.
-- Up to 224 tokens, the full layer took less time than its two parts timed apart: 3.935 ms against 4.491 at 224. From 256 on, it took close to their sum: 5.397 ms against 5.508. So at short lengths some of the attention cost overlaps with other work, and from 256 on it doesn't.
+- Up to 224 tokens, the full layer took less time than its two parts timed apart: 3.935 ms against 4.491 at 224. From 256 on, it took close to their sum: 5.397 ms against 5.508. The parts don't add up exactly, because the attention probe has a LayerNorm of its own and each graph is compiled separately. So the sum is only a rough guide, and these runs don't show why the gap closes at 256.
 
 The probes don't show why 256 tokens is the limit. A fixed amount of on-chip memory in the Neural Engine would explain it. Apple doesn't publish how the Neural Engine is built, though, so that's a guess.
 
@@ -438,7 +437,7 @@ Session 9 looked for Core AI's crossover on macOS 27.3. It timed session 5's nin
 | [16, 128] | Core AI, prefer neural_engine | 43.941 ms | 364.2 | 6,849 | 7.9 W | 21.8 mJ |
 | [16, 128] | Core AI, prefer gpu | 27.393 ms | 578.7 | 0 | 25.6 W | 44.3 mJ |
 
-Cosine was 0.99999 or better in every run. The idle median for CPU and GPU together, over the 15 seconds before the first run, was 39 mW. Something else on the Mac used the Neural Engine near the end of the [1, 160] GPU window, so that row's power and energy are a little high.
+Cosine was 0.99999 or better in every run. The idle median for CPU and GPU together, over the 15 seconds before the first run, was 39 mW. In the [1, 160] GPU window, ANE power stayed near zero at first, then read 1.2 to 2.0 W for about 8 seconds near the end. The plan had nothing on the Neural Engine, and every other GPU window read 0, so it was probably another process. That row's power and energy are probably a little high.
 
 By length, the crossover is at about 208 tokens, where the two medians were 0.4% apart. The Neural Engine was 3.7% faster than the GPU at 192 tokens, and the GPU was 5% faster at 224. Treat 208 as a tie: in the four shapes that session 8 also ran, the GPU's times moved by up to 3.3% between sessions. The Neural Engine's moved by 0.2% or less.
 

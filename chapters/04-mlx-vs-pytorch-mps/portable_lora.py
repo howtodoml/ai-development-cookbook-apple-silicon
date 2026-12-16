@@ -1,8 +1,8 @@
 """Train one LoRA adapter in PyTorch, MLX, or part of the way in each.
 
 One settings file describes the run. One checkpoint format holds everything the
-next step needs: the adapter weights, Adam's two moments, the step count and the
-settings. Either framework can load it and carry on.
+next step needs: the adapter weights, Adam's two moments, the step counts of the
+run and of Adam, and the settings. Either framework can load it and carry on.
 
 Usage:
   python portable_lora.py setup [--settings lora_settings.json]
@@ -23,7 +23,7 @@ Usage:
 Everything is kept in --work (default ~/mlx-work/portable).
 
 Two switches show what goes wrong. --drop-optimizer restarts Adam at the
-checkpoint. --mlx-default-adam leaves Adam's bias correction off, as MLX does.
+checkpoint and leaves the order of the data alone. --mlx-default-adam leaves Adam's bias correction off, as MLX does.
 
 On an M5, MLX may run 32-bit matrix maths at reduced precision. Put
 MLX_ENABLE_TF32=0 in front of a command to compare at full 32-bit.
@@ -359,7 +359,9 @@ def train(args):
         raise SystemExit("--mlx-default-adam is for mlx")
     blocks = read_blocks(args.work, "train", begin, args.until)
     engine = ENGINES[args.engine](s, info["first_layer"], args.dtype)
-    engine.load_state(state, begin, not args.drop_optimizer, args.mlx_default_adam)
+    # Adam's own step count. It falls behind the run's once Adam has been restarted.
+    adam_step = 0 if args.drop_optimizer else info.get("adam_step", begin)
+    engine.load_state(state, adam_step, not args.drop_optimizer, args.mlx_default_adam)
     losses, t0 = [], time.perf_counter()
     for i, block in enumerate(blocks, begin + 1):
         losses.append(engine.step(block))
@@ -368,6 +370,7 @@ def train(args):
     seconds = time.perf_counter() - t0
     valid = engine.evaluate(read_blocks(args.work, "valid"))
     info["step"] = args.until
+    info["adam_step"] = adam_step + args.until - begin
     info["history"].append({
         "engine": args.engine, "dtype": args.dtype, "from": begin, "until": args.until,
         "dropped_optimizer": args.drop_optimizer,

@@ -123,7 +123,7 @@ async def main():
         "seq": args.seq,
         "allowed": [str(k) for k in opts.allowed_compute_unit_kinds],
         "load_s": round(load_s, 2),
-        "first_call_ms": round(first_ms, 2),
+        "first_unprofiled_call_ms": round(first_ms, 2),  # after the profiled call above
         "calls": int(lat.size),
         "median_ms": round(float(np.median(lat)), 3),
         "p90_ms": round(float(np.percentile(lat, 90)), 3),

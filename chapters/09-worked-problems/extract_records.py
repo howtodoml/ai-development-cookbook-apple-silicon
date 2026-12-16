@@ -228,15 +228,15 @@ def problems(record, text):
         found.append("a date isn't written as YYYY-MM-DD")
     if (record["due_date"] is None) == (record["payment_days"] is None):
         found.append("needs a due date or a payment term, not both or neither")
-    if record["payment_days"] and not appears(f"{record['payment_days']} days", text):
+    if record["payment_days"] is not None and not appears(f"{record['payment_days']} days", text):
         found.append("payment_days isn't in the message")
     issued, due = read_date(record["invoice_date"]), read_date(record["due_date"])
     if not issued or (record["due_date"] and not due):
         found.append("a date can't be read")
     else:
         in_message = {read_date(m[0]) for m in WRITTEN_DATE.finditer(text)}
-        if due and due < issued:
-            found.append("due before it was issued")
+        if due and due <= issued:
+            found.append("due date isn't after the invoice date")
         if not {d for d in (issued, due) if d} <= in_message:
             found.append("a date isn't in the message")
     return found

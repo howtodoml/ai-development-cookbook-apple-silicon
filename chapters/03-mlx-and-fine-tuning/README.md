@@ -158,7 +158,7 @@ mlx-lm is a package on top of MLX for language models. Most Hugging Face LLMs ru
 
 MLX quantizes weights in groups. Each group of weights (64 by default) shares one scale and one bias. [Chapter 01](../01-concepts/) explains the idea.
 
-Four-bit and 8-bit are the usual choices. Smaller groups (32) are more accurate but store more scales. Larger groups (128) are smaller but less accurate. Four-bit at group size 64 works out to 4.5 bits per weight once the scales and biases are counted.
+Four-bit and 8-bit are the usual choices. Smaller groups (32) are usually more accurate but store more scales. Larger groups (128) take less space but are usually less accurate. Four-bit at group size 64 works out to 4.5 bits per weight once the scales and biases are counted.
 
 `mx.quantize(w, group_size=64, bits=4)` returns the packed weights, scales and biases. `nn.quantize(model)` swaps a model's layers for quantized ones.
 
@@ -188,11 +188,11 @@ There are two separate choices: which weights change, and what signal trains the
 
 The method decides which weights change:
 
-- Full fine-tuning trains every weight. It has the most room for quality and needs the most memory. In mlx-lm it's `--fine-tune-type full`.
+- Full fine-tuning trains every weight. It has the most room for quality and needs the most memory. In mlx-lm, `--fine-tune-type full` trains only the last 16 layers unless you add `--num-layers -1` for all of them. The embeddings and the final norm stay frozen either way.
 - DoRA splits each weight into a magnitude and a direction and applies LoRA to the direction. It's often a little better than LoRA at the same rank. In mlx-lm it's `--fine-tune-type dora`.
 - There are many LoRA variants, such as rsLoRA, LoRA+, PiSSA and VeRA.
 - Other parameter-efficient methods include adapter layers, prefix tuning, prompt tuning and IA3.
-- Partial tuning freezes most layers. `--num-layers` in mlx-lm limits how many layers get adapters.
+- Partial tuning freezes most layers. `--num-layers` in mlx-lm limits how many layers are trained.
 
 The objective decides what trains them:
 
@@ -219,7 +219,7 @@ In practice the limit is tool support, not the maths.
 
 A Hugging Face model folder holds weights (safetensors), a `config.json` and a tokenizer. It doesn't hold runnable MLX code. The weights are just named tensors. The code that connects them, such as the attention, norms, routing or SSM scan, has to come from the framework.
 
-mlx-lm has one Python file per architecture in `mlx_lm/models/`, such as `llama.py`, `qwen3.py`, `mixtral.py` and `mamba.py`. Each one re-implements that model's forward pass in MLX. On load, mlx-lm reads `model_type` from `config.json` and picks the matching file. If there's no file, it stops with an error saying the model type isn't supported.
+mlx-lm has one Python file per architecture in `mlx_lm/models/`, such as `llama.py`, `qwen3.py`, `mixtral.py` and `mamba.py`. Each one re-implements that model's forward pass in MLX. On load, mlx-lm reads `model_type` from `config.json` and picks the matching file. A few types share another model's file: `mistral`, for example, loads `llama.py`. Those are listed in `MODEL_REMAPPING` in `mlx_lm/utils.py`. If a type has neither, mlx-lm stops with an error saying it isn't supported.
 
 LoRA then needs three things:
 
@@ -231,7 +231,7 @@ PyTorch works the same way. Hugging Face transformers has per-architecture code 
 
 If a model isn't supported, you can wait for mlx-lm to add it. You can port it yourself, since a model file is usually a few hundred lines modelled on a similar architecture. Or you can fine-tune in PyTorch and convert the result to MLX afterwards.
 
-So before you plan a fine-tune on a Mac, check the model's `model_type` against `mlx_lm/models/`.
+So before you plan a fine-tune on a Mac, check the model's `model_type` against `mlx_lm/models/` and `MODEL_REMAPPING`. [`can_it_run.py`](../07-choosing-where-a-model-runs/#recipe-3-can-a-new-model-run-on-my-mac) in Chapter 07 does both.
 
 ## Recipe 2: QLoRA on WikiSQL
 
@@ -271,7 +271,7 @@ per layer                              = 183,296
 
 At 4 bytes each that's 11.73 MB, which is the adapter file less its header.
 
-The test loss is higher than the final validation loss. Both sets have only 100 examples, so most of that gap is noise. The learning rate of 1e-5 is mlx-lm's default and conservative. A higher rate or more steps would probably lower the loss further.
+The test loss is higher than the final validation loss. Both sets have only 100 examples. The gap could be chance, harder examples in the test set, or both, and this run can't tell which. The learning rate of 1e-5 is mlx-lm's default and conservative. A higher rate or more steps would probably lower the loss further.
 
 ### Before and after, on one question
 

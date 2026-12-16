@@ -328,7 +328,7 @@ What the runs show:
 - The step didn't change the decode peak or the scores. Every 8-bit run matched the 16-bit run token for token. Every 4-bit run differed from it at token 2 and got the same extra lookup wrong.
 - At the default step, the prefill peaks match the earlier table exactly. Prefill speeds differ by a few percent between the two sessions, so compare within one table.
 
-So a quantized KV cache saves memory during decode, and on this model it does little for speed. It helps most when the decode-time cache is what doesn't fit. Set `--prefill-step-size 512` with it, so prefill doesn't need more memory than a 16-bit cache would. Start with 8-bit and the default start. Try 4-bit only after checking answers on your own long inputs. Qwen3-8B has only 8 KV heads, so its cache is small for its size. A model with more KV bytes per token, such as Qwen3-32B at 256 KiB, has more to gain.
+So a quantized KV cache saves memory during decode, and on this model it does little for speed. It helps most when the decode-time cache is what doesn't fit. Set `--prefill-step-size 512` with it. In these runs that brought the prefill peak down to 7.72 GB at 8-bit, just above the 16-bit cache's 7.63, and to 7.13 GB at 4-bit. Start with 8-bit and the default start. Try 4-bit only after checking answers on your own long inputs. Qwen3-8B has only 8 KV heads, so its cache is small for its size. A model with more KV bytes per token, such as Qwen3-32B at 256 KiB, has more to gain.
 
 ### Which one to try first
 

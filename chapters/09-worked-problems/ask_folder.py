@@ -14,6 +14,9 @@ Run the built-in test, on chapters 00 to 08 of this book:
     python ask_folder.py ../.. --test answers --model mlx-community/Qwen3-4B-4bit
         [--search both] [--top 6] [--rewrite] [--wording plain] [--out results.json]
 
+The answer key fits the text at commit f27424c. Later text also covers macOS 27.3,
+which gives two of the questions a second right answer. See README.md.
+
 Check the scoring itself, without a model:
     python ask_folder.py ../.. --test scoring
 

@@ -225,7 +225,7 @@ You've found a model on Hugging Face. Before you plan around it, check four thin
 3. Memory and speed. Weights plus the KV cache for your context, against the GPU budget. Then bandwidth divided by the bytes read per token.
 4. Quality on your own data. Running isn't the same as being good at your task.
 
-[`can_it_run.py`](can_it_run.py) does the first three. It reads the config and the model card from Hugging Face, asks mlx-lm whether it can build the model, and does the sums from Recipe 1 at 4, 8 and 16 bits. It counts each layer by what it keeps: every token for full attention, the window for sliding-window attention, and nothing for linear attention. If the config names a layer type that the script doesn't know, it says the estimate is partial and doesn't compare it with the budget. For a mixture-of-experts model the memory figures hold, but the speed ceiling is too low, because it counts every expert as read for every token. The script prints a note when it sees one, and [Chapter 02](../02-memory-bandwidth-and-speed/#recipe-4-a-mixture-of-experts-model) shows the right sum.
+[`can_it_run.py`](can_it_run.py) does the first three. It reads the config and the model card from Hugging Face, asks mlx-lm whether it can build the model, and does the sums from Recipe 1 at 4, 8 and 16 bits. It counts each layer by what it keeps: every token for full attention, the window for sliding-window attention, and nothing for linear attention. Some configs, such as Gemma 3's, leave out which layers use the window, so the script fills that in the way mlx-lm does. If it still can't tell what a layer keeps, or the layers share or compress their caches, as in Gemma 4 and DeepSeek-V3, it says the estimate is partial and doesn't compare it with the budget. For a mixture-of-experts model the memory figures hold, but the speed ceiling is too low, because it counts every expert as read for every token. The script prints a note when it sees one, and [Chapter 02](../02-memory-bandwidth-and-speed/#recipe-4-a-mixture-of-experts-model) shows the right sum.
 
 ```
 python can_it_run.py Qwen/Qwen3-32B --bandwidth 153
@@ -287,7 +287,7 @@ The weights are only numbers. Each runtime needs code that says how they connect
 
 In MLX:
 
-1. Check the model's `model_type` in `config.json` against the files in `mlx_lm/models/`.
+1. Check the model's `model_type` in `config.json` against the files in `mlx_lm/models/` and the aliases in `MODEL_REMAPPING` in `mlx_lm/utils.py`.
 2. If it's missing, copy the closest existing architecture file and change what differs: attention type, norms, rotary settings, MoE routing. It's usually a few hundred lines.
 3. Run the same prompt through the Hugging Face PyTorch version and compare the logits for the first tokens.
 4. For a missing or slow operation, write a custom Metal kernel with `mx.fast.metal_kernel`.
