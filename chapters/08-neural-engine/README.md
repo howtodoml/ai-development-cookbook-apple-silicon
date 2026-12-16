@@ -4,7 +4,7 @@ The Neural Engine is the Mac's power-efficient inference accelerator. It suits f
 
 This chapter exports one embedding model, bge-base-en-v1.5, to both Core AI and Core ML. It asks each one to prefer the Neural Engine, then checks what happened in three ways: the framework's own placement plan, speed, and power drawn by each unit.
 
-All numbers come from the M5 MacBook Pro described in [Chapter 00](../00-about-this-book/) (base M5, 32 GB). Sessions 1 to 7 ran on macOS 27.2.1, and sessions 8 and 9 on macOS 27.3.
+All numbers come from the M5 MacBook Pro described in [Chapter 00](../00-about-this-book/) (base M5, 32 GB). Sessions 1 to 7 ran on macOS 27.2.1, and sessions 8 to 10 on macOS 27.3.
 
 The version matters. On 27.2.1, Core AI ran on the GPU even when asked to prefer the Neural Engine. On 27.3 it uses the Neural Engine. Recipes 1 to 6 show the 27.2.1 results, and [a later section](#macos-273-core-ai-reaches-the-neural-engine) shows what changed.
 
@@ -285,7 +285,7 @@ By batch, it sits between 2 and 4. A batch of 2 gave the Neural Engine its best 
 
 The Neural Engine used 2.3x to 3.7x less energy per embedding than the GPU at every shape in this session.
 
-These are Core ML's crossovers. [Core AI's come earlier](#where-the-gpu-overtakes-core-ai).
+These are Core ML's crossovers. [Core AI's come earlier](#where-the-gpu-overtakes-core-ai), and [session 10](#why-core-ais-crossover-comes-earlier) shows why. It also narrows Core ML's down to about 240 tokens, and a batch of 2 to 3.
 
 ### Real text at 512 tokens
 
@@ -445,7 +445,47 @@ By batch, it sits between 1 and 2. At a batch of 2 the GPU was already 5% ahead,
 
 Both points come earlier than they did for Core ML in session 5, which were 224 to 256 tokens and a batch of 2 to 4. On energy there was no crossover. The Neural Engine used less than half the energy per embedding at every shape.
 
-Sessions 6 and 7 weren't repeated on 27.3, so [Where the time goes](#where-the-time-goes) explains Core ML's jumps, not Core AI's.
+Sessions 6 and 7 weren't repeated on 27.3, so [Where the time goes](#where-the-time-goes) explains Core ML's jumps, not Core AI's. The next section explains the gap between the two.
+
+### Why Core AI's crossover comes earlier
+
+Session 10 timed both frameworks side by side on macOS 27.3, at nine shapes. It ran everything twice, the second time in reverse order. The medians below are from the first round. The second came within 1% of them on the Neural Engine and 2.3% on the GPU.
+
+| Shape | Core ML `CPU_AND_NE` | Core AI, prefer neural_engine | Core ML `CPU_AND_GPU` | Core AI, prefer gpu |
+|---|---:|---:|---:|---:|
+| [1, 128] | 2.895 ms | 3.393 ms | 3.936 ms | 3.798 ms |
+| [1, 192] | 3.595 ms | 4.237 ms | 4.476 ms | 4.397 ms |
+| [1, 208] | 3.795 ms | 4.473 ms | 4.554 ms | 4.513 ms |
+| [1, 224] | 4.136 ms | 4.708 ms | 4.592 ms | 4.506 ms |
+| [1, 240] | 4.707 ms | 5.331 ms | 4.735 ms | 4.648 ms |
+| [1, 256] | 5.444 ms | 6.169 ms | 4.619 ms | 4.526 ms |
+| [2, 128] | 4.338 ms | 4.752 ms | 4.578 ms | 4.533 ms |
+| [3, 128] | 7.886 ms | 7.656 ms | 7.394 ms | 7.286 ms |
+| [4, 128] | 10.502 ms | 9.537 ms | 7.662 ms | 7.548 ms |
+
+Both crossovers held, in both rounds. Core AI's is a tie at 208 tokens again, and its GPU is already ahead at a batch of 2. Core ML's is now pinned down more closely: a tie at about 240 tokens, and between a batch of 2 and 3.
+
+The GPU times hardly depend on the framework. They're within 4% of each other at every shape. The Neural Engine times differ more. Up to 256 tokens in a call, Core AI took 0.41 to 0.73 ms longer than Core ML. That's what moves the crossover.
+
+The plans suggest a cause. Core ML looks up the token embeddings on the CPU. Core AI plans the lookup on the GPU, even when the rest of the model is on the Neural Engine. So the model was exported again for both frameworks with the lookup taken out. NumPy picks the rows of the embedding matrix, and the model takes them as a float input. These times leave out building that input, for both frameworks:
+
+| Shape | Core AI, whole model | Core AI, no lookup | Saved | Core ML, whole model | Core ML, no lookup |
+|---|---:|---:|---:|---:|---:|
+| [1, 128] | 3.393 ms | 2.950 ms | 0.44 ms | 2.895 ms | 2.905 ms |
+| [1, 192] | 4.237 ms | 3.810 ms | 0.43 ms | 3.595 ms | 3.609 ms |
+| [1, 224] | 4.708 ms | 4.314 ms | 0.39 ms | 4.136 ms | 4.154 ms |
+| [1, 256] | 6.169 ms | 5.749 ms | 0.42 ms | 5.444 ms | 5.460 ms |
+| [2, 128] | 4.752 ms | 4.334 ms | 0.42 ms | 4.338 ms | 4.367 ms |
+| [4, 128] | 9.537 ms | 9.147 ms | 0.39 ms | 10.502 ms | 10.522 ms |
+
+- Having the lookup in the model cost Core AI about 0.4 ms per call on the Neural Engine, at every shape. It cost Core ML nothing that shows, and it made no difference to Core AI on the GPU.
+- The power log agrees. In session 9, the GPU was busy for 0.46 to 0.49 ms of each Core AI Neural Engine call from 128 to 256 tokens.
+- Without the lookup, Core AI's crossovers match Core ML's: the Neural Engine is ahead at 224 tokens and at a batch of 2, and behind at 256 tokens and at a batch of 4.
+- The lookup explains 60% to 91% of the gap for one sentence at a time, and all of it at a batch of 2. What's left grows from 0.05 ms at 128 tokens to 0.29 ms at 256. These runs don't show where that comes from.
+
+The times can't separate the lookup itself from the handover between the GPU and the Neural Engine. The export without the lookup still had one operation planned on the GPU, and the log doesn't say which.
+
+Taking the lookup out isn't a ready-made speedup. From Python, building Core AI's float input took 0.3 to 0.6 ms at batches of 1 and 2, and 1.0 ms at a batch of 4. With that counted, the split model was 4% faster at 128 tokens, level at 192, and 1% to 7% slower at the other shapes. An app that fills the input more cheaply might keep the saving. That wasn't tested.
 
 ## What the numbers show
 
@@ -453,7 +493,7 @@ When Core ML used the Neural Engine, the embedding was 1.29x faster than Core AI
 
 The Neural Engine is not a slow, low-power option here. For this model at this shape, it was the fastest unit as well as the most efficient. The GPU paths sat at 100% busy. The Neural Engine left the GPU almost idle.
 
-That holds beyond one sentence of 128 tokens, but not far. The GPU was faster from 256 tokens at batch 1, and from a batch of 4 at 128 tokens (Recipe 6). With Core AI on 27.3, it was faster from 224 tokens and from a batch of 2. The Neural Engine was still the most efficient at every shape tried.
+That holds beyond one sentence of 128 tokens, but not far. The GPU was faster from 256 tokens at batch 1, and from a batch of 3 at 128 tokens. With Core AI on 27.3, it was faster from 224 tokens and from a batch of 2, mostly because Core AI looks up the tokens on the GPU. The Neural Engine was still the most efficient at every shape tried.
 
 Whether Core AI honours the Neural Engine preference depends on the macOS version. On 27.3 it did, at all 13 shapes tried. On 27.2.1 it didn't: with the same coreai-core 1.0.0, the plan put nothing on the Neural Engine, and powermetrics read 0 mW of ANE power in every Core AI window. The model ran on the GPU exactly as it did with the GPU preferred. The CPU preference was honoured. Its profiler events name BNNS kernels, one of them `arithmetic_vadd_fp16_sme2_1`, which points to the M5's SME2 matrix unit.
 
@@ -467,7 +507,7 @@ For an embedding model, or other fixed-shape work you want on the Neural Engine,
 
 Core AI is now a real option if your users are on macOS 27.3 or later. It was faster than Core ML for batches of 4 and 8, for 10% to 12% more energy. Ask for the Neural Engine, because the default is the GPU.
 
-Pick the unit by what matters more. With Core ML, up to 224 tokens one at a time, or 128 tokens two at a time, the Neural Engine was both faster and more efficient. For longer inputs or batches of 4 or more, the GPU gave more embeddings per second, and the Neural Engine used less than half the energy for each one. With Core AI, the Neural Engine's speed lead ends sooner: at about 200 tokens, one at a time.
+Pick the unit by what matters more. With Core ML, up to 224 tokens one at a time, or 128 tokens two at a time, the Neural Engine was both faster and more efficient. For 256 tokens or more, or batches of 3 or more, the GPU gave more embeddings per second, and the Neural Engine used less than half the energy for each one. With Core AI, the Neural Engine's speed lead ends sooner: at about 200 tokens, one at a time.
 
 With Core ML, a batch of 2 gave the Neural Engine its best rate. [Where the time goes](#where-the-time-goes) explains why: keep each call at 256 tokens or fewer in total, counting every row of the batch.
 

@@ -35,7 +35,7 @@ The first `uv run` in coreai-models builds its environment, which takes about 1 
 Setup notes:
 
 - The Homebrew llama.cpp has `llama-quantize` but not `convert_hf_to_gguf.py`. The converter comes from the source repo.
-- Homebrew keeps llama.cpp's compute library, ggml, in its own package. It can be upgraded while llama.cpp still reports the same version and build, so note both: `brew list --versions llama.cpp ggml`. Going from ggml 1.2.0 to 1.3.0 made little difference here. A Q4_K_M file of this size decoded at 252 tok/s before and about 247 after.
+- Homebrew keeps llama.cpp's compute library, ggml, in its own package. It can be upgraded while llama.cpp still reports the same version and build, so note both: `brew list --versions llama.cpp ggml`. Going from ggml 1.2.0 to 1.3.0 made little difference here. A Q4_K_M file of this size decoded at 252 tok/s before and about 247 after. With 1.3.0, the Q4_K_M files in this chapter also come out 5,600 bytes bigger than the sizes given here. Only the header grew. The weights are the same, byte for byte.
 - A venv made by uv has no pip, so `python -m pip show` fails silently. Use `uv pip show --python <venv>/bin/python` instead.
 - uv installed torch 2.15.0 next to coreai-torch at first, and coreai-torch warned it's only validated up to 2.13.0. Pinning `torch==2.13.0` in that venv cleared the warning.
 - The coreai-models venv prints "Skipping import of cpp extensions due to incompatible torch version... found 2.9.0". The warning comes from torchao, not from coreai-models. The quantizer in coreai-opt is built on torchao. torchao 0.17.0 loads its compiled extensions only with torch 2.11 or later, and coreai-models pins torch 2.9.0. On a Mac that changes nothing. The macOS torchao wheel is pure Python and has no compiled extensions to load. And nothing in coreai-models, coreai-opt or coreai-torch calls torchao's own operators. You can ignore the warning.
@@ -158,7 +158,7 @@ uv run coreai.llm.export <path>/fused_fp16 --experimental --compute-precision fl
 uv run coreai.llm.export <path>/fused_fp16 --experimental --compute-precision float16 --compression 4bit --max-context-length 4096 --output-dir <out> --output-name wikisql_coreai_q4
 ```
 
-Both exports printed two "No call sites found for externalized submodule" warnings (layer 23 attention and the final norm), and a notice that the asset has no author or license metadata. Neither changed the answer.
+Both exports printed "No call sites found for externalized submodule" warnings (layer 23's attention, the norm after it, and the final norm), and a notice that the asset has no author or license metadata. Neither changed the answer.
 
 All three runs got the same raw 50-token prompt, with no chat template:
 

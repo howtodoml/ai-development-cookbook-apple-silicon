@@ -26,7 +26,7 @@ This is the base M5. Every measurement in the book comes from it. Figures for ot
 
 ## Software used
 
-macOS 27.2.1 and Xcode 27.2. Sessions 8 and 9 in Chapter 08 ran on macOS 27.3 with Xcode 27.3, and so did "Moving an adapter without fusing it" in Chapter 06. A few scripts from Chapters 04 and 09 were also rerun on that version. Their answers were the same and their speeds were close. The Core AI figures in Chapter 06 weren't rerun.
+macOS 27.2.1 and Xcode 27.2. Sessions 8 to 10 in Chapter 08 ran on macOS 27.3 with Xcode 27.3, and so did "Moving an adapter without fusing it" in Chapter 06. A few scripts from Chapters 04 and 09 were also rerun on that version. Their answers were the same and their speeds were close. The Core AI figures in Chapter 06 weren't rerun.
 
 | Environment | Contents |
 |---|---|
