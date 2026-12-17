@@ -26,7 +26,7 @@ This is the base M5. Every measurement in the book comes from it. Figures for ot
 
 ## Software used
 
-macOS 27.2.1 and Xcode 27.2. Sessions 8 to 10 in Chapter 08 ran on macOS 27.3 with Xcode 27.3, and so did "Moving an adapter without fusing it" in Chapter 06. A few scripts from Chapters 04 and 09 were also rerun on that version. Their answers were the same and their speeds were close. The Core AI figures in Chapter 06 weren't rerun.
+macOS 27.2.1 and Xcode 27.2. Sessions 8 to 10 in Chapter 08 ran on macOS 27.3 with Xcode 27.3, and so did "Moving an adapter without fusing it" in Chapter 06 and the detection problem in Chapter 09. A few scripts from Chapter 04 were also rerun on that version. Their answers were the same and their speeds were close. The Core AI figures in Chapter 06 weren't rerun.
 
 | Environment | Contents |
 |---|---|
@@ -69,7 +69,7 @@ uv venv ~/.venvs/gguf --python 3.12
 uv pip install --python ~/.venvs/gguf/bin/python -r requirements/gguf.txt
 ```
 
-You only need the one a chapter asks for. Most chapters use `mlx`. Chapter 06 adds `gguf` and `coreai`, Chapter 08 uses `coreai` and `coreml`, and Chapter 09 uses `mlx` and `coreml`. All four together download about 700 MB and take roughly 3 GB of disk.
+You only need the one a chapter asks for. Most chapters use `mlx`. Chapter 06 adds `gguf` and `coreai`, Chapter 08 uses `coreai` and `coreml`, and Chapter 09 uses `mlx` and `coreml`. The detector comparison in Chapter 09 makes three more of its own. The four above together download about 700 MB and take roughly 3 GB of disk.
 
 These steps were checked on the test machine in December 2026. A fresh clone and four new environments, built with an empty package cache, ran a small job from each chapter that has code. A second fresh clone then ran two longer recipes, including their model downloads: the YOLOX-S detector in Chapter 09, and the Core AI export of Qwen2.5-0.5B in Chapter 06. Two things weren't checked: a Mac without the tools above, and downloading the other models, which were already there.
 

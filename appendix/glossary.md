@@ -12,6 +12,8 @@ Terms used across the book, in alphabetical order.
 
 **BM25.** A way to rank documents by the words they share with a question. Rare words count for more. See [Chapter 09](../chapters/09-worked-problems/#problem-ask-questions-about-a-private-folder).
 
+**COCO.** Common Objects in Context, a public set of labelled photos with 80 everyday kinds of object. Most object detectors are trained and scored on it.
+
 **Core AI.** Apple's framework, new in 2026, for running your own neural networks on the device. It takes PyTorch models through `torch.export` and saves them as `.aimodel` assets. See [Chapter 06](../chapters/06-conversions/) and [Chapter 07](../chapters/07-choosing-where-a-model-runs/#bringing-a-pytorch-model-into-core-ai).
 
 **Decode.** The phase that generates the answer one token at a time. Limited by memory bandwidth.

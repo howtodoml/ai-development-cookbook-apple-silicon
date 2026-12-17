@@ -15,6 +15,9 @@ Usage:
         --size 416x416 --units CPU_AND_NE [--fps 150] [--seconds 30]
 
     --size is width x height, both multiples of 32.
+    --small-pools builds the model's 9x9 and 13x13 pools from chained 5x5
+    pools. The output is the same, and Core ML can then keep all of it on the
+    Neural Engine. Give it when converting and when running.
     --fps 0 runs flat out, with no clock, to find the top speed.
 """
 
@@ -103,8 +106,13 @@ def iou(a, b):
     return inter / ((a[2:] - a[:2]).prod() + (b[:, 2:] - b[:, :2]).prod(1) - inter)
 
 
+def name(args):
+    pools = "_small_pools" if args.small_pools else ""
+    return f"{args.model}_{args.w}x{args.h}{pools}"
+
+
 def package(args):
-    return args.dir / f"{args.model}_{args.w}x{args.h}.mlpackage"
+    return args.dir / f"{name(args)}.mlpackage"
 
 
 def load_torch(args):
@@ -129,6 +137,24 @@ def load_torch(args):
     return net.eval()
 
 
+def use_small_pools(net):
+    """Two 5x5 pools in a row cover 9x9, and three cover 13x13."""
+    import torch
+    from yolox.models.network_blocks import SPPBottleneck
+
+    def forward(self, x):
+        x = self.conv1(x)
+        a = self.m[0](x)
+        b = self.m[0](a)
+        c = self.m[0](b)
+        return self.conv2(torch.cat([x, a, b, c], dim=1))
+
+    for module in net.modules():
+        if isinstance(module, SPPBottleneck):
+            assert [pool.kernel_size for pool in module.m] == [5, 9, 13]
+            module.forward = forward.__get__(module)
+
+
 def convert(args):
     import coremltools as ct
     import torch
@@ -143,6 +169,10 @@ def convert(args):
             # YOLOX takes blue, green, red, in the range 0 to 255.
             x = torch.from_numpy(img[:, :, ::-1].copy()).permute(2, 0, 1)[None].float()
             reference[i] = find_boxes(net(x)[0].numpy(), grid, r).tolist()
+        if args.small_pools:
+            before = net(x)
+            use_small_pools(net)
+            print(f"small pools: largest change {(net(x) - before).abs().max():g}")
         traced = torch.jit.trace(net, x)
     ml = ct.convert(
         traced,
@@ -253,9 +283,10 @@ def run(args):
     for i in range(100):
         step(frames[i])
 
-    label = f"{args.model}_{args.w}x{args.h}_{args.units}_{args.fps:g}fps"
+    label = f"{name(args)}_{args.units}_{args.fps:g}fps"
     print(f"window_start {stamp()} prefer={label}", flush=True)
     result = {"model": args.model, "size": f"{args.w}x{args.h}", "units": args.units,
+              "small_pools": args.small_pools,
               "matched": f"{matched} of {sum(map(len, reference.values()))}"}
     if args.fps:
         stages, delays, late, offered, dropped = stream(
@@ -287,6 +318,7 @@ def main():
     ap.add_argument("--model", choices=MODELS, default="yolox_tiny")
     ap.add_argument("--size", default="416x416")
     ap.add_argument("--convert", action="store_true")
+    ap.add_argument("--small-pools", action="store_true")
     ap.add_argument("--units", choices=UNITS)
     ap.add_argument("--fps", type=float, default=150)
     ap.add_argument("--seconds", type=float, default=30)
