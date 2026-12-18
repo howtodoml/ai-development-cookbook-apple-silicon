@@ -18,6 +18,10 @@ Usage:
     python code_assistant.py --model mlx-community/Qwen3-8B-4bit
         [--only wait|tasks] [--repeats 3] [--out results.json]
 
+Time another program with the same requests, such as the Swift version:
+    python code_assistant.py --write requests.json
+    python code_assistant.py --score results.json
+
 Written against mlx-lm 0.32.2.
 """
 
@@ -173,32 +177,72 @@ def chat(session, source):
             {"role": "user", "content": f"```python\n{source}\n```\n\n{QUESTION}"}]
 
 
+def add_up(runs):
+    """The median of every measurement, for each file and kind of request."""
+    rows = []
+    for (name, lines, kind), ts in runs.items():
+        row = {"file": name, "lines": lines, "request": kind}
+        for key in ("prompt_tokens", "reused_tokens", "wait_s", "tok_s"):
+            values = [t[key] for t in ts if t.get(key) is not None]
+            row[key] = round(statistics.median(values), 3) if values else None
+        rows.append(row)
+        print(json.dumps(row), flush=True)
+    return rows
+
+
+def versions(name):
+    """The file as it is, with a change near the end, and with one on its first line."""
+    source = Path(importlib.util.find_spec(name).origin).read_text()
+    lines = source.rstrip().split("\n")
+    end = "\n".join(lines[:-3] + ["# checked"] + lines[-3:])
+    top = "\n".join(["# checked"] + lines)
+    return len(lines), source, end, top
+
+
 def measure_waits(repeats):
     rows = []
     for name in FILES:
-        source = Path(importlib.util.find_spec(name).origin).read_text()
-        lines = source.rstrip().split("\n")
-        end = "\n".join(lines[:-3] + ["# checked"] + lines[-3:])
-        top = "\n".join(["# checked"] + lines)
+        lines, source, end, top = versions(name)
         runs = {}
         for r in range(repeats):
             session = f"{name}-{r}"  # comes first, so a new session reuses nothing
             first = chat(session, source)
             answer, t = ask(first, 48)
-            runs.setdefault("first", []).append(t)
+            runs.setdefault((name, lines, "first"), []).append(t)
             more = first + [{"role": "assistant", "content": answer},
                             {"role": "user", "content": FOLLOWUP}]
-            runs.setdefault("followup", []).append(ask(more, 48)[1])
-            runs.setdefault("edit_end", []).append(ask(chat(session, end), 48)[1])
-            runs.setdefault("edit_top", []).append(ask(chat(session, top), 48)[1])
-        for kind, ts in runs.items():
-            row = {"file": name, "lines": len(lines), "request": kind}
-            for key in ("prompt_tokens", "reused_tokens", "wait_s", "tok_s"):
-                values = [t[key] for t in ts if t[key] is not None]
-                row[key] = round(statistics.median(values), 3) if values else None
-            rows.append(row)
-            print(json.dumps(row), flush=True)
+            runs.setdefault((name, lines, "followup"), []).append(ask(more, 48)[1])
+            runs.setdefault((name, lines, "edit_end"), []).append(
+                ask(chat(session, end), 48)[1])
+            runs.setdefault((name, lines, "edit_top"), []).append(
+                ask(chat(session, top), 48)[1])
+        rows += add_up(runs)
     return rows
+
+
+def write_requests(path, repeats):
+    """The requests of measure_waits, in the same order, for another program to time."""
+    requests = []
+    for name in FILES:
+        lines, source, end, top = versions(name)
+        for r in range(repeats):
+            for kind, text in (("first", source), ("followup", None), ("edit_end", end),
+                               ("edit_top", top)):
+                system, user = chat(f"{name}-{r}", text)
+                requests.append({
+                    "file": name, "lines": lines, "request": kind, "max_tokens": 48,
+                    "starts_new_chat": text is not None, "system": system["content"],
+                    "question": user["content"] if text is not None else FOLLOWUP})
+    Path(path).write_text(json.dumps(requests, indent=1))
+
+
+def score_file(path):
+    given = json.loads(Path(path).read_text())
+    print(json.dumps({k: v for k, v in given.items() if k != "rows"}))
+    runs = {}
+    for row in given["rows"]:
+        runs.setdefault((row["file"], row["lines"], row["request"]), []).append(row)
+    add_up(runs)
 
 
 def run_tests(name, answer, tests):
@@ -256,11 +300,19 @@ def start_server(model):
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--model")
     ap.add_argument("--only", choices=["wait", "tasks"])
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--out", help="write everything to this JSON file")
+    ap.add_argument("--write", help="write the timed requests to this JSON file and stop")
+    ap.add_argument("--score", help="add up the timings in this JSON file and stop")
     args = ap.parse_args()
+    if args.write:
+        return write_requests(args.write, args.repeats)
+    if args.score:
+        return score_file(args.score)
+    if not args.model:
+        ap.error("give --model")
 
     print(f"model {args.model}", flush=True)
     server = start_server(args.model)
