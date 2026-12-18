@@ -46,6 +46,7 @@ Each chapter gives the setup steps it needs.
 | [Homebrew](https://brew.sh/) | The two `brew` commands in this table | See its site |
 | llama.cpp | Chapter 06 | `brew install llama.cpp` |
 | Xcode 27 | The Swift tools in Chapters 06, 08 and 09 | The App Store |
+| Metal Toolchain | The Swift tools in Chapter 09 that use MLX | `xcodebuild -downloadComponent MetalToolchain`, after Xcode |
 
 Then clone the book, and work from its top folder:
 

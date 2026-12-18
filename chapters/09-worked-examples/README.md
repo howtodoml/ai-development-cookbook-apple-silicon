@@ -2,13 +2,13 @@
 
 The earlier chapters measure one thing at a time. This one starts from a problem, builds something small that handles it on one Mac, measures it, and ends with a recommendation.
 
-Four examples are worked in full. Each has a folder of its own, with the text in `README.md` and the scripts in `python`. The detector also has a Swift version, in `swift`:
+Four examples are worked in full. Each has a folder of its own, with the text in `README.md` and the scripts in `python`. The last two also have a Swift version, in `swift`:
 
 | Example | What limits it | Scripts |
 |---|---|---|
 | [Ask questions about a private folder](ask-a-folder/) | Finding the right passage | `ask_folder.py` |
 | [A coding assistant that runs on your Mac](coding-assistant/) | The wait on large files | `code_assistant.py` |
-| [Turn messy messages into clean records](clean-records/) | Knowing which records to trust | `extract_records.py` |
+| [Turn messy messages into clean records](clean-records/) | Knowing which records to trust | `extract_records.py`, `ExtractRecords` (Swift) |
 | [Detect objects at 150 frames per second](object-detection/) | 6.67 ms for each frame | `detect_stream.py`, `compare_detectors.py`, `DetectStream` (Swift) |
 
 The examples don't depend on each other, so start with whichever is closest to your own problem.

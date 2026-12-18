@@ -17,6 +17,10 @@ Usage:
     python extract_records.py --model mlx-community/Qwen3-8B-4bit
         [--ask copy] [--records 200] [--batch 32] [--seed 7] [--out results.json]
 
+For the Swift version, which has its own checks but no right answers:
+    python extract_records.py --seed 8 --write messages.json
+    python extract_records.py --seed 8 --score answers.json
+
 Written against mlx-lm 0.32.2.
 """
 
@@ -268,10 +272,27 @@ def score(records, answers, ask):
     return counts, right, misses
 
 
+def score_file(path, records):
+    """Score answers made elsewhere, and compare that program's flags with these checks."""
+    with open(path) as f:
+        result = json.load(f)
+    rows = result.pop("records")
+    if [row["text"] for row in rows] != [text for text, _ in records]:
+        raise SystemExit("These answers are for other messages. Check --seed and --records.")
+    counts, right, _ = score(records, [row["answer"] for row in rows], "copy")
+    agree = sum(row["flags"] == problems(parse(row["answer"], "copy"), row["text"])
+                for row in rows)
+    return result | {"records": len(rows),
+                     "records_per_hour": round(3600 * len(rows) / result["seconds"]),
+                     "same_flags": agree, **counts, "right": right}
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--show", type=int, help="print this many messages and stop")
+    ap.add_argument("--write", help="write the messages to this JSON file and stop")
+    ap.add_argument("--score", help="score a JSON file of answers from the Swift version")
     ap.add_argument("--model")
     ap.add_argument("--ask", choices=KEYS, default="copy")
     ap.add_argument("--seed", type=int, default=7)
@@ -286,8 +307,15 @@ def main():
         for text, truth in make_records(args.show, args.seed):
             print(f"{text}\n\n{json.dumps(truth, indent=1)}\n{'-' * 60}")
         return
+    if args.write:
+        with open(args.write, "w") as f:
+            json.dump([text for text, _ in make_records(args.records, args.seed)], f, indent=1)
+        return
+    if args.score:
+        print(json.dumps(score_file(args.score, make_records(args.records, args.seed))))
+        return
     if not args.model:
-        ap.error("give --model or --show")
+        ap.error("give --model, --show, --write or --score")
 
     import mlx.core as mx
     from mlx_lm import batch_generate, load
