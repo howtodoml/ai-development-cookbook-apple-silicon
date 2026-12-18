@@ -21,7 +21,7 @@ The recipes were tested on a base M5 MacBook Pro with 32 GB of memory. Chapter 0
 | [06 Conversions](chapters/06-conversions/) | Convert one model to MLX 4-bit, GGUF and Core AI, and compare them |
 | [07 Choosing where a model runs](chapters/07-choosing-where-a-model-runs/) | Decide where a workload runs, and size the hardware for it |
 | [08 The Neural Engine](chapters/08-neural-engine/) | Ask Core AI and Core ML for the Neural Engine, and check whether you got it |
-| [09 Worked problems](chapters/09-worked-problems/) | Build and measure four real tasks, then pick a set-up for your own |
+| [09 Worked examples](chapters/09-worked-examples/) | Build and measure four real tasks, then pick a set-up for your own |
 | [Glossary](appendix/glossary.md) | Terms used across the book |
 
 To start, follow the setup in [Chapter 00](chapters/00-about-this-book/#get-the-tools-and-the-code). It covers the tools, the clone and the Python environments.

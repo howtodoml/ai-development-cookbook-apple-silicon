@@ -26,7 +26,7 @@ This is the base M5. Every measurement in the book comes from it. Figures for ot
 
 ## Software used
 
-macOS 27.2.1 and Xcode 27.2. Sessions 8 to 10 in Chapter 08 ran on macOS 27.3 with Xcode 27.3, and so did "Moving an adapter without fusing it" in Chapter 06 and the detection problem in Chapter 09. A few scripts from Chapter 04 were also rerun on that version. Their answers were the same and their speeds were close. The Core AI figures in Chapter 06 weren't rerun.
+macOS 27.2.1 and Xcode 27.2. Sessions 8 to 10 in Chapter 08 ran on macOS 27.3 with Xcode 27.3, and so did "Moving an adapter without fusing it" in Chapter 06 and the detection example in Chapter 09. A few scripts from Chapter 04 were also rerun on that version. Their answers were the same and their speeds were close. The Core AI figures in Chapter 06 weren't rerun.
 
 | Environment | Contents |
 |---|---|
@@ -86,7 +86,7 @@ Nothing here was run on an M1 to M4, or on a macOS before 27. This is what to ex
 
 ## How to run the code
 
-Each chapter folder holds its text in `README.md` and its scripts beside it. `cd` into a chapter, activate the environment it names, and follow the commands in order.
+Each chapter folder holds its text in `README.md` and its scripts beside it. `cd` into a chapter, activate the environment it names, and follow the commands in order. Chapter 09 has a folder for each example, and its scripts are one level further down, in `python`.
 
 Models, adapters and converted files are large, so they aren't in the repository. A recipe that needs one shows you how to download or build it first.
 

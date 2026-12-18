@@ -10,7 +10,7 @@ Terms used across the book, in alphabetical order.
 
 **Bits per weight.** The average storage per weight, including quantization scales and biases. MLX 4-bit at group size 64 is 4.5.
 
-**BM25.** A way to rank documents by the words they share with a question. Rare words count for more. See [Chapter 09](../chapters/09-worked-problems/#problem-ask-questions-about-a-private-folder).
+**BM25.** A way to rank documents by the words they share with a question. Rare words count for more. See [Chapter 09](../chapters/09-worked-examples/ask-a-folder/).
 
 **COCO.** Common Objects in Context, a public set of labelled photos with 80 everyday kinds of object. Most object detectors are trained and scored on it.
 
@@ -88,7 +88,7 @@ Terms used across the book, in alphabetical order.
 
 **Rank.** In LoRA, the inner size r of the update B × A. Usually 8 to 64, much smaller than the layer width.
 
-**Retrieval-augmented generation (RAG).** Looking up relevant documents and putting them in the prompt. The usual way to give a model facts that change. See [Chapter 09](../chapters/09-worked-problems/#problem-ask-questions-about-a-private-folder).
+**Retrieval-augmented generation (RAG).** Looking up relevant documents and putting them in the prompt. The usual way to give a model facts that change. See [Chapter 09](../chapters/09-worked-examples/ask-a-folder/).
 
 **Router.** The part of a system that decides where each request runs: on the device, on a nearby server or in the cloud. See [Chapter 07](../chapters/07-choosing-where-a-model-runs/#putting-the-places-together-with-a-router).
 

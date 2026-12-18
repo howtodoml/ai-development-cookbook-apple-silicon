@@ -79,7 +79,7 @@ Start with the cheapest step that could work, and move up only when it falls sho
 
 1. Prompting. Clear instructions and a few examples. Free, and instant to change.
 2. Structured output. Make the model fill a fixed schema. In the Foundation Models framework that's guided generation with `@Generable`. It fixes missing fields without any training.
-3. Retrieval (RAG). Look up the right document and put it in the prompt. This is how a model gets facts, especially facts that change. [Chapter 09](../09-worked-problems/#problem-ask-questions-about-a-private-folder) builds one.
+3. Retrieval (RAG). Look up the right document and put it in the prompt. This is how a model gets facts, especially facts that change. [Chapter 09](../09-worked-examples/ask-a-folder/) builds one.
 4. Fine-tuning. Train on examples of the exact behaviour you want. [Chapter 03](../03-mlx-and-fine-tuning/) does this with QLoRA in MLX.
 5. Pretraining. Almost never the answer.
 

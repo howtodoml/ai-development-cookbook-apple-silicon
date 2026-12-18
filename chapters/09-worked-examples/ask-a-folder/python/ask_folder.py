@@ -10,15 +10,16 @@ Ask one question about your own folder:
         --ask "When does the lease end?"
 
 Run the built-in test, on chapters 00 to 08 of this book:
-    python ask_folder.py ../.. --test search
-    python ask_folder.py ../.. --test answers --model mlx-community/Qwen3-4B-4bit
+    python ask_folder.py ../../../.. --test search
+    python ask_folder.py ../../../.. --test answers
+        --model mlx-community/Qwen3-4B-4bit
         [--search both] [--top 6] [--rewrite] [--wording plain] [--out results.json]
 
 The answer key fits the text at commit f27424c. Later text also covers macOS 27.3,
-which gives two of the questions a second right answer. See README.md.
+which gives two of the questions a second right answer. See ../README.md.
 
 Check the scoring itself, without a model:
-    python ask_folder.py ../.. --test scoring
+    python ask_folder.py ../../../.. --test scoring
 
 --top 0 skips the search and puts every passage in the prompt. --rewrite shows
 the model the folder's headings and has it put the question in the documents'
