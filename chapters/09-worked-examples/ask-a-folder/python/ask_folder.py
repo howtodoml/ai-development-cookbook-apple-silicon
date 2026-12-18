@@ -21,6 +21,10 @@ which gives two of the questions a second right answer. See ../README.md.
 Check the scoring itself, without a model:
     python ask_folder.py ../../../.. --test scoring
 
+Test another program that answers the same questions, such as the Swift version:
+    python ask_folder.py --write questions.json
+    python ask_folder.py ../../../.. --score answers.json
+
 --top 0 skips the search and puts every passage in the prompt. --rewrite shows
 the model the folder's headings and has it put the question in the documents'
 own words before searching.
@@ -408,6 +412,17 @@ def test_scoring():
     return not bad
 
 
+def place(order, passages, evidence):
+    """Where the first passage with the answer comes in a ranking."""
+    return next(n for n, i in enumerate(order, 1)
+                if re.search(evidence, flat(passages[i]["text"])))
+
+
+def count_places(places):
+    return {"questions": len(places)} | {
+        f"top_{k}": sum(p <= k for p in places) for k in (1, 3, 6, 12, 24)} | {"places": places}
+
+
 def test_search(passages):
     known = [t for t in TEST if t[3]]
     searches = {"words": WordSearch(passages), "meaning": MeaningSearch(passages)}
@@ -415,16 +430,59 @@ def test_search(passages):
     result = []
     for wording, column in (("book", 0), ("plain", 1)):
         for name, search in searches.items():
-            places = []
-            for row in known:
-                order = search.rank(row[column])
-                places.append(next(n for n, i in enumerate(order, 1)
-                                   if re.search(row[3], flat(passages[i]["text"]))))
-            result.append({"wording": wording, "search": name, "questions": len(known)}
-                          | {f"top_{k}": sum(p <= k for p in places) for k in (1, 3, 6, 12, 24)}
-                          | {"places": places})
+            places = [place(search.rank(row[column]), passages, row[3]) for row in known]
+            result.append({"wording": wording, "search": name} | count_places(places))
             print(json.dumps(result[-1]), flush=True)
     return result
+
+
+def mark(text, want, evidence, chosen):
+    """Score one answer. The questions that the book doesn't answer have nothing to want."""
+    marks = {"refused": refuses(text)}
+    if want:
+        cited = [int(n) for n in re.findall(r"\[(\d+)\]", text) if 1 <= int(n) <= len(chosen)]
+        marks["found"] = any(re.search(evidence, flat(p["text"])) for p in chosen)
+        marks["right"] = is_right(text, want)
+        marks["cited_right"] = any(
+            re.search(evidence, flat(chosen[n - 1]["text"])) for n in cited)
+    return marks
+
+
+def add_up(rows):
+    known = [r for r in rows if "right" in r]
+    unknown = [r for r in rows if "right" not in r]
+    return {
+        "right": sum(r["right"] for r in known), "of": len(known),
+        "passage_found": sum(r["found"] for r in known),
+        "right_and_cited": sum(r["right"] and r["cited_right"] for r in known),
+        "wrong": sum(not r["right"] and not r["refused"] for r in known),
+        "refused_though_known": sum(r["refused"] for r in known),
+        "unknown_refused": sum(r["refused"] for r in unknown), "unknown": len(unknown),
+        "median_prompt_tokens": statistics.median(r["prompt_tokens"] for r in rows),
+        "median_wait_s": statistics.median(r["wait_s"] for r in rows)}
+
+
+def score_file(path, passages, corpus):
+    """Score the rankings and answers that another program wrote."""
+    given = json.loads(Path(path).read_text())
+    if given["corpus"] != corpus:
+        raise SystemExit(f"{path} is about other passages: {given['corpus']}, not {corpus}")
+    rows, top = given["rows"], given["top"]
+    for row, test in zip(rows, TEST, strict=True):
+        if row["question"] not in test[:2]:
+            raise SystemExit(f"not the question at this place in the test: {row['question']}")
+    search = make_search(given["search"], passages)
+    result = {k: v for k, v in given.items() if k != "rows"}
+    # How often this script would have picked the same passages, in the same order.
+    result["same_passages"] = sum(
+        search.rank(r["question"])[:top] == r["ranking"][:top] for r in rows)
+    result |= count_places([place(r["ranking"], passages, t[3])
+                            for r, t in zip(rows, TEST) if t[3]])
+    if all("answer" in r for r in rows):
+        result |= add_up([r | mark(r["answer"], t[2], t[3],
+                                   [passages[i] for i in r["ranking"][:top]])
+                          for r, t in zip(rows, TEST)])
+    print(json.dumps(result))
 
 
 def test_answers(passages, model, kind, top, rewrite, wording):
@@ -448,27 +506,10 @@ def test_answers(passages, model, kind, top, rewrite, wording):
         before = time.perf_counter() - start
         text, length, wait = answerer.answer(chosen, put_both_ways(question, versions))
         wait += before
-        refused = refuses(text)
-        cited = [int(n) for n in re.findall(r"\[(\d+)\]", text) if 1 <= int(n) <= len(chosen)]
-        row = {"question": question, "answer": text, "prompt_tokens": length,
-               "wait_s": round(wait, 2), "refused": refused, "versions": versions}
-        if want:
-            row["found"] = any(re.search(evidence, flat(p["text"])) for p in chosen)
-            row["right"] = is_right(text, want)
-            row["cited_right"] = any(
-                re.search(evidence, flat(chosen[n - 1]["text"])) for n in cited)
-        rows.append(row)
-    known = [r for r in rows if "right" in r]
-    unknown = [r for r in rows if "right" not in r]
-    result |= {
-        "right": sum(r["right"] for r in known), "of": len(known),
-        "passage_found": sum(r["found"] for r in known),
-        "right_and_cited": sum(r["right"] and r["cited_right"] for r in known),
-        "wrong": sum(not r["right"] and not r["refused"] for r in known),
-        "refused_though_known": sum(r["refused"] for r in known),
-        "unknown_refused": sum(r["refused"] for r in unknown), "unknown": len(unknown),
-        "median_prompt_tokens": statistics.median(r["prompt_tokens"] for r in rows),
-        "median_wait_s": statistics.median(r["wait_s"] for r in rows)}
+        rows.append({"question": question, "answer": text, "prompt_tokens": length,
+                     "wait_s": round(wait, 2), "versions": versions}
+                    | mark(text, want, evidence, chosen))
+    result |= add_up(rows)
     import mlx.core as mx
     result["peak_gb"] = round(mx.get_peak_memory() / 1e9, 2)
     print(json.dumps(result), flush=True)
@@ -478,7 +519,7 @@ def test_answers(passages, model, kind, top, rewrite, wording):
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("folder", type=Path)
+    ap.add_argument("folder", type=Path, nargs="?")
     ap.add_argument("--ask")
     ap.add_argument("--test", choices=["search", "answers", "scoring"])
     ap.add_argument("--model")
@@ -487,18 +528,26 @@ def main():
     ap.add_argument("--rewrite", action="store_true")
     ap.add_argument("--wording", choices=["plain", "book"], default="plain")
     ap.add_argument("--out", help="write the results to this JSON file")
+    ap.add_argument("--write", help="write the test's questions to this JSON file and stop")
+    ap.add_argument("--score", help="score the answers in this JSON file")
     args = ap.parse_args()
-    if not args.ask and not args.test:
-        ap.error("give --ask or --test")
+    if args.write:
+        questions = [(args.wording == "book" and t[0]) or t[1] for t in TEST]
+        Path(args.write).write_text(json.dumps(questions, indent=1))
+        return
+    if not args.folder:
+        ap.error("give a folder")
+    if not args.ask and not args.test and not args.score:
+        ap.error("give --ask, --test or --score")
     if args.rewrite and (args.search != "both" or not args.top):
         ap.error("--rewrite needs --search both and --top above 0")
     if args.test == "scoring":
         raise SystemExit(0 if test_scoring() else 1)
-    if args.test != "search" and not args.model:
+    if args.test != "search" and not args.score and not args.model:
         ap.error("give --model")
 
     # The test covers chapters 00 to 08, the glossary and nothing written later.
-    skip = ("09-", "10-", "LICENSE") if args.test else ()
+    skip = ("09-", "10-", "LICENSE") if args.test or args.score else ()
     folder = args.folder.expanduser().resolve()
     start = time.perf_counter()
     passages = read_passages(folder, skip)
@@ -507,6 +556,8 @@ def main():
     corpus = hashlib.sha256(json.dumps(passages).encode()).hexdigest()[:12]
     print(f"{len(passages)} passages, {words:,} words, fingerprint {corpus}, "
           f"read in {time.perf_counter() - start:.2f} s", flush=True)
+    if args.score:
+        return score_file(args.score, passages, corpus)
     if args.ask:
         answerer = Answerer(args.model)
         versions = answerer.rewrite(passages, args.ask) if args.rewrite else []

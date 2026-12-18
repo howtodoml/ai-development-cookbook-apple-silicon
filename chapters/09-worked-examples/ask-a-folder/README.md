@@ -6,9 +6,9 @@ Contracts, manuals, meeting notes: you have a folder of documents that shouldn't
 
 Two choices matter: how to search, and how much to hand over. A model with a long context raises a third option. Skip the search, and put the whole folder in the prompt.
 
-The script is in the [`python`](python/) folder. Run the commands on this page from there.
+The Python script is in the [`python`](python/) folder. Run the commands on this page from there, unless the text says otherwise. [The same job in Swift](#the-same-job-in-swift) is in [`swift`](swift/).
 
-All numbers come from the M5 MacBook Pro described in [Chapter 00](../../00-about-this-book/) (base M5, 32 GB, 153 GB/s, macOS 27.2.1).
+All numbers come from the M5 MacBook Pro described in [Chapter 00](../../00-about-this-book/) (base M5, 32 GB, 153 GB/s, macOS 27.2.1). The Swift section was run on macOS 27.3.
 
 ## The set-up
 
@@ -86,15 +86,60 @@ This is a small test. A difference of one or two questions means little. The ans
 
 A pattern still can't judge a whole sentence. One of the 23 answers counted as right in the last row gives the right time for the Neural Engine, then adds a rate that belongs to a different test. So read the answers as well as the score. `--out` saves them all.
 
+## The same job in Swift
+
+A Mac app that answers questions about its own documents would do this in Swift. The package in [`swift`](swift/) does the main job: it splits the folder, searches both ways, merges the rankings, and answers with the passage named. [MLX Swift LM](https://github.com/ml-explore/mlx-swift-lm) runs both the embedding model and the language model. Rewriting the question, and putting the whole folder in the prompt, are only in the Python script.
+
+It needs Xcode and the Metal Toolchain, as in [the records example](../clean-records/#the-same-job-in-swift), which also explains the options below. Build it from the `swift` folder:
+
+```
+xcodebuild build -scheme AskFolder -configuration Release -destination 'platform=macOS' -derivedDataPath .build/xcode -skipMacroValidation -skipPackagePluginValidation
+```
+
+Then ask a question, still from the `swift` folder:
+
+```
+.build/xcode/Build/Products/Release/AskFolder ~/notes --model mlx-community/Qwen3.6-35B-A3B-4bit --top 12 --ask "When does the lease end?"
+```
+
+To run the test above, write out its questions from the `python` folder, answer them in Swift, and score the answers in Python:
+
+```
+python ask_folder.py --write questions.json
+../swift/.build/xcode/Build/Products/Release/AskFolder ../../../../../cookbook-f27424c --questions questions.json --model mlx-community/Qwen3-4B-4bit --top 12 --out answers.json
+python ask_folder.py ../../../../../cookbook-f27424c --score answers.json
+```
+
+Without `--model`, the Swift tool only searches, and `--score` reports where the right passages came.
+
+These runs are from one session on macOS 27.3, on the same old text, with the plain wording, merged search and 12 passages. Each was run twice:
+
+| Model, 4-bit | Language | Right | Wrong | Refused | Median wait | Peak memory |
+|---|---|---:|---:|---:|---:|---:|
+| Qwen3-4B | Swift | 15, 15 | 7, 7 | 2, 2 | 2.2 s, 2.2 s | 3.9 GB |
+| Qwen3-4B | Python | 15, 15 | 7, 7 | 2, 2 | 2.0 s, 2.1 s | 3.5 GB |
+| Qwen3.6-35B-A3B | Swift | 18, 18 | 3, 3 | 3, 3 | 2.3 s, 2.3 s | 21.8 GB |
+| Qwen3.6-35B-A3B | Python | 18, 18 | 2, 2 | 4, 4 | 2.4 s, 2.3 s | 21.3 GB |
+
+- The two do the same job equally well. They got the same number right with each model, and both refused all 6 questions that the book doesn't answer.
+- The search matches. Both tools print the fingerprint `cba40d68a783`. Word search gave the same 12 passages in the same order for every question. Merged search did for 28 of the 30. Whichever way it searched, the first passage with the answer came at the same place in both languages.
+- The few differences come from precision. On the M5, MLX runs 32-bit matrix operations at reduced precision by default ([Chapter 04](../../04-mlx-vs-pytorch-mps/#mlxs-32-bit-isnt-always-32-bit)). That moves the scores by a few parts in ten thousand, enough to swap passages that are almost tied. With `MLX_ENABLE_TF32=0` in front of the command, search by meaning gave the same 12 passages in the same order for all 60 questions, 30 in each wording. Getting the folder ready then took over 6 s instead of 2.9 s. The default is fine for this job.
+- The answers aren't word for word the same. Each language repeated itself exactly on its second run, but only about two thirds of the answers had the same text in both. So compare scores between the two, not text.
+- The Swift figure for memory includes the embedding model. The Python one doesn't, because there it runs in PyTorch, which MLX doesn't count.
+- The folder was ready to search after about 2.9 s in Swift and 7.7 s in Python, which first has to load PyTorch. Both work out every vector again each time they start. An app would save the vectors and redo only the files that change.
+- How much of the prompt is read at a time matters. MLX Swift LM reads 512 tokens at a time unless told otherwise, and mlx-lm reads 2,048. The Swift tool asks for 2,048. At 512, the median wait went from 2.3 to 2.9 s with Qwen3.6, and from 2.2 to 2.3 s with the 4B model. Peak memory with Qwen3.6 fell by about 1 GB.
+
 ## Recommendation
 
 - Use Qwen3.6-35B-A3B with 12 passages and merged search. Peak memory was 21.3 GB. It gave the most right answers in every comparison here, though this is still a small test on one set of documents. On a 16 GB Mac, use Qwen3-4B, which peaked at 3.5 GB, and check its answers more carefully.
 - Show the passage next to the answer. It's how people catch the wrong ones, and it teaches them the terms that make the next question work.
 - Add the words people really use to the documents. A short glossary or a list of synonyms in the folder gives the search something to match.
 - If the right passage often isn't found, two common next steps are to let neighbouring passages overlap, and to have a second model re-rank the first 20 or 30. Neither was tested here.
+- In an app, use the Swift version. Questions come one at a time, so nothing is lost against Python.
 - Put the whole folder in the prompt only if it's small and you have many questions about it in one sitting.
 - Write your test questions without looking at the documents. Better still, collect them from the people who'll use it.
 
 ## Sources
 
 - BAAI, [bge-base-en-v1.5 model card](https://huggingface.co/BAAI/bge-base-en-v1.5).
+- mlx-swift-lm 3.33.0, package source, on how much of a prompt is read at a time.
