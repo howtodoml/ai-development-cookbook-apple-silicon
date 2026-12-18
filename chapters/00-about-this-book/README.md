@@ -45,7 +45,7 @@ Each chapter gives the setup steps it needs.
 | [uv](https://docs.astral.sh/uv/) | Everything. It makes the Python environments, and downloads a Python version if you don't have it. | `brew install uv` |
 | [Homebrew](https://brew.sh/) | The two `brew` commands in this table | See its site |
 | llama.cpp | Chapter 06 | `brew install llama.cpp` |
-| Xcode 27 | The Swift tools in Chapters 06 and 08 | The App Store |
+| Xcode 27 | The Swift tools in Chapters 06, 08 and 09 | The App Store |
 
 Then clone the book, and work from its top folder:
 
@@ -86,7 +86,7 @@ Nothing here was run on an M1 to M4, or on a macOS before 27. This is what to ex
 
 ## How to run the code
 
-Each chapter folder holds its text in `README.md` and its scripts beside it. `cd` into a chapter, activate the environment it names, and follow the commands in order. Chapter 09 has a folder for each example, and its scripts are one level further down, in `python`.
+Each chapter folder holds its text in `README.md` and its scripts beside it. `cd` into a chapter, activate the environment it names, and follow the commands in order. Chapter 09 has a folder for each example, and its scripts are one level further down, in `python` or `swift`.
 
 Models, adapters and converted files are large, so they aren't in the repository. A recipe that needs one shows you how to download or build it first.
 

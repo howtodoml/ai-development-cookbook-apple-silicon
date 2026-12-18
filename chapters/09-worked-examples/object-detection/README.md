@@ -6,7 +6,7 @@ A fast camera watches something that doesn't wait, such as parts on a belt or a 
 
 That's a deadline, not a speed target. A new frame arrives every 6.67 ms. If the work takes longer than that on average, frames pile up and some have to be thrown away. If it's fast enough on average but sometimes stalls, the results come late.
 
-Both scripts are in the [`python`](python/) folder. Run the commands on this page from there.
+The Python scripts are in the [`python`](python/) folder. Run the commands on this page from there, unless the text says otherwise. [The same detector in Swift](#the-same-detector-in-swift) is in [`swift`](swift/).
 
 All numbers come from the M5 MacBook Pro described in [Chapter 00](../../00-about-this-book/) (base M5, 32 GB, 153 GB/s, macOS 27.3, unless the text says otherwise).
 
@@ -250,6 +250,37 @@ uv pip install --python ~/detect/venv-coreai/bin/python rfdetr==1.13.2 ultralyti
 
 For YOLO26, run the same `yolo export` from this environment, with `format=coreai`.
 
+## The same detector in Swift
+
+An app would do this in Swift. The package in [`swift`](swift/) loads the Core ML model that `detect_stream.py` converted. It uses the same clock, the same buffer and the same check against the PyTorch original. Its frames are `CVPixelBuffer`s in BGRA, a format an app can ask the camera for, and each one is shrunk straight into the model's input image.
+
+It needs Xcode. From the `swift` folder:
+
+```
+swift build -c release
+.build/release/DetectStream --package ~/detect/yolox_s_640x384_small_pools.mlpackage --photo ~/detect/YOLOX/assets/dog.jpg --units CPU_AND_NE
+.build/release/DetectStream --package ~/detect/yolox_s_640x384_small_pools.mlpackage --photo ~/detect/YOLOX/assets/dog.jpg --units CPU_AND_NE --fps 0 --seconds 10
+```
+
+It prints Core ML's plan first, so you can see whether you got the unit you asked for.
+
+Both languages ran in one session, twice each, with the order reversed the second time. The model is YOLOX-S at 640 × 384 with small pools. The fixed-rate runs lasted 30 seconds at 150 frames/s:
+
+| Unit | Language | Top speed, frames/s | Dropped | 99% within | Worst | Power at 150 frames/s |
+|---|---|---:|---:|---:|---:|---:|
+| Neural Engine | Python | 553, 552 | 0, 0 | 7.0, 7.1 ms | 9.5 ms | 0.9, 0.9 W |
+| Neural Engine | Swift | 687, 685 | 0, 0 | 5.4, 5.3 ms | 8.3 ms | 0.7, 0.7 W |
+| GPU | Python | 325, 323 | 1, 1 | 8.3, 8.4 ms | 29.0 ms | 4.1, 3.9 W |
+| GPU | Swift | 371, 369 | 0, 0 | 7.0, 7.0 ms | 21.6 ms | 3.9, 3.6 W |
+
+- Swift's top speed was 24% higher on the Neural Engine and 14% higher on the GPU. In one run each, Tiny at 416 × 256 reached 1,721 frames/s on the Neural Engine, against 1,259 from Python.
+- The power it saved on the Neural Engine was nearly all CPU: 0.1 W, against 0.3 W from Python.
+- Every object in the PyTorch reference was matched, on both units. Swift also reported one box beyond those 44. The Python script doesn't count extras.
+- Swift alone isn't what makes it faster. The first version here shrank the frames with Accelerate's `vImageScale`. It reached 540 frames/s on the Neural Engine, slightly behind Python in the same session, and drew 1.3 W at 150 frames/s. That function makes a smoother picture than YOLOX needs, and the shrinking took 2.6 ms a frame. The plain bilinear version in [`Resize.swift`](swift/Sources/DetectStream/Resize.swift) took 0.5 ms.
+- A test has to use the same pictures. That first version also enlarged the test photo with `vImageScale`, and it matched only 40 of the 44 objects. The detector was fine, but its frames weren't quite the ones PyTorch had seen.
+
+No real camera was involved, so its own delays aren't in these figures. Many cameras send a YUV format unless you ask for BGRA, and converting it wasn't tested.
+
 ## Recommendation
 
 - Start with YOLOX-S at 640 × 384 on the Neural Engine, with small pools. It has 3.7 times the speed it needs, it dropped no frames in five minutes, and it drew 0.8 W. The licence is simple, and the GPU stays free.
@@ -258,7 +289,7 @@ For YOLO26, run the same `yolo export` from this environment, with `format=corea
 - Match the model's input to the shape of your camera before you try a smaller model. It's free speed, unless the model expects a squashed frame, as RF-DETR does.
 - Check the plan of any model you convert. One step on the wrong unit can cost more than choosing the wrong model.
 - Test at your camera's own rate, for minutes, and look at the slowest 1% of delays. Neither the top speed nor the average will show you the problem.
-- In an app, write this part in Swift. The camera gives you a `CVPixelBuffer`, and Core ML can take one directly, so you skip the copies that Python makes. That should help the delay and the CPU power. It wasn't measured here.
+- In an app, write this part in Swift. The camera gives you a `CVPixelBuffer`, and Core ML can take one directly, so you skip the copies that Python makes. On the Neural Engine, [that gave](#the-same-detector-in-swift) 24% more top speed and shorter delays, and less CPU power at 150 frames/s. Time your resize step, because a slow one can use all of that up.
 - macOS isn't a real-time system. One stall here lasted 69 ms. If a late result could hurt someone or break a machine, this isn't the right tool for that part of the job.
 
 ## Your own objects
